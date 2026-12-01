@@ -3,6 +3,16 @@
 What changed, newest first. Every improvement adds an entry here and updates the documents it
 affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md)).
 
+## 2026-12-01 (2)
+
+### Changed
+- **The verification code (OTP) email has no links at all.** Codes were soft-bouncing through Brevo; as an
+  immediate measure the HTML part of the code email now has no `<a>` links: the footer keeps only
+  "WikiScholar · A Wikimedia Bangladesh programme" (no website or contact link), and any address typed into
+  its wording on Dashboard → System emails stays plain text. Other emails are unchanged. A system email
+  opts out with `links=False` on its `SystemEmail` registration.
+  - 1 new test, 1 extended.
+
 ## 2026-12-01
 
 ### Changed

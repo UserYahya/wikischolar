@@ -19,8 +19,8 @@
         {{ content|safe }}
       </td></tr>
       <tr><td style="padding:16px 28px 22px;border-top:1px solid #E8ECE9;font:13px/1.5 -apple-system,'Segoe UI',Roboto,Arial,sans-serif;color:#56635C;">
-        WikiScholar &middot; A Wikimedia Bangladesh programme<br>
-        <a href="{{ site_url }}" style="color:#0A6B4B;">Visit WikiScholar</a> &middot; <a href="mailto:{{ contact_email }}" style="color:#0A6B4B;">{{ contact_email }}</a>
+        WikiScholar &middot; A Wikimedia Bangladesh programme{% if links %}<br>
+        <a href="{{ site_url }}" style="color:#0A6B4B;">Visit WikiScholar</a> &middot; <a href="mailto:{{ contact_email }}" style="color:#0A6B4B;">{{ contact_email }}</a>{% endif %}
       </td></tr>
     </table>
   </td></tr>

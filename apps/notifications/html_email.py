@@ -29,10 +29,10 @@ def _linkify(escaped):
     return _LINK.sub(repl, escaped)
 
 
-def text_to_html(text, fragments=None):
+def text_to_html(text, fragments=None, links=True):
     """Plain text -> HTML paragraphs (blank line = new paragraph, line break = <br>), with links.
     `fragments` maps a token in the text to ready-made HTML; a paragraph that is only a token is
-    inserted as a block, without a <p> around it."""
+    inserted as a block, without a <p> around it. links=False leaves addresses as plain text."""
     fragments = fragments or {}
     out = []
     for para in re.split(r"\n\s*\n", (text or "").replace("\r\n", "\n").strip()):
@@ -41,7 +41,7 @@ def text_to_html(text, fragments=None):
         if para.strip() in fragments:
             out.append(f'<div style="margin:0 0 18px;">{fragments[para.strip()]}</div>')
             continue
-        html = "<br>".join(_linkify(escape(line)) for line in para.split("\n"))
+        html = "<br>".join((_linkify if links else str)(escape(line)) for line in para.split("\n"))
         for token, frag in fragments.items():
             html = html.replace(escape(token), frag)
         out.append(f'<p style="margin:0 0 16px;">{html}</p>')
@@ -60,17 +60,18 @@ def logo_url(base_url=None):
     return path if path.startswith("http") else base + path
 
 
-def render_html(body, *, subject="", fragments=None, base_url=None):
+def render_html(body, *, subject="", fragments=None, base_url=None, links=True):
     """The full HTML document for an email whose plain text is `body`. `base_url` overrides
-    WS_PUBLIC_URL for the logo (the dashboard preview uses the address it is opened at)."""
+    WS_PUBLIC_URL for the logo (the dashboard preview uses the address it is opened at). links=False
+    sends no links at all: the text's addresses stay plain and the footer drops its website and contact links."""
     ws = settings.WIKISCHOLAR
     return render_to_string("notifications/email.html", {
-        "subject": subject, "content": text_to_html(body, fragments), "logo_url": logo_url(base_url),
+        "subject": subject, "content": text_to_html(body, fragments, links), "logo_url": logo_url(base_url), "links": links,
         "contact_email": ws["CONTACT_EMAIL"], "site_url": ws["SITE_URL"].rstrip("/"),
     })
 
 
-def fill_html(template, values, html_values=None):
+def fill_html(template, values, html_values=None, links=True):
     """HTML for a template with {placeholders}: values are escaped, except those in `html_values`
     (ready-made HTML, e.g. a table of details), which are inserted as they are."""
     html_values = html_values or {}
@@ -80,7 +81,8 @@ def fill_html(template, values, html_values=None):
         if "{" + name + "}" not in text:
             continue
         text = text.replace("{" + name + "}", token)
-        fragments[token] = html_values.get(name) or "<br>".join(_linkify(escape(line)) for line in str(value).split("\n"))
+        fragments[token] = html_values.get(name) or "<br>".join(
+            (_linkify if links else str)(escape(line)) for line in str(value).split("\n"))
     return text, fragments
 
 
