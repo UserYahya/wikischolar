@@ -67,7 +67,6 @@ def render_html(body, *, subject="", fragments=None, base_url=None):
     return render_to_string("notifications/email.html", {
         "subject": subject, "content": text_to_html(body, fragments), "logo_url": logo_url(base_url),
         "contact_email": ws["CONTACT_EMAIL"], "site_url": ws["SITE_URL"].rstrip("/"),
-        "site_host": ws["SITE_URL"].rstrip("/").split("://", 1)[-1],
     })
 
 

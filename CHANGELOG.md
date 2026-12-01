@@ -11,6 +11,10 @@ affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md
     pointed somewhere else looked like phishing to readers and spam filters. In the HTML part of every email
     (system emails and Messages) a typed address like `https://wikischolar.bd/...` now shows as "Open link".
     The plain-text part still shows the full address; email addresses are unchanged.
+- **Email footer: the website link reads "Visit WikiScholar" instead of "wikischolar.bd".**
+  - Brevo rewrites links into its click-tracking address, so a link whose text showed one web address
+    but pointed somewhere else looked like phishing to readers and spam filters. Every email's footer
+    now has the words "Visit WikiScholar" (still linking to `WS_SITE_URL`). The contact address is unchanged.
 
 ## 2026-11-23
 
