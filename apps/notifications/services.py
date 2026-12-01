@@ -19,7 +19,8 @@ from django.utils.module_loading import import_string
 from apps.core import audit, ids
 
 from . import html_email
-from .models import Channel, EmailBatch, EmailSettings, EmailTemplate, NotificationLog, SmsBatch, SmsSettings
+from .models import (Channel, EmailBatch, EmailSettings, EmailSuppression, EmailTemplate, NotificationLog, SmsBatch,
+                     SmsSettings)
 
 _providers = {}
 
@@ -44,8 +45,23 @@ def render(template, student):
     return template.replace("{name}", student.student_name).replace("{wikischolar_id}", student.wikischolar_id)
 
 
+SUPPRESSED_ERROR = "Not sent: this address hard-bounced on {date} (see Bounced emails)."
+
+
+def suppression_for(email):
+    """The EmailSuppression row if this address hard-bounced earlier, else None."""
+    return EmailSuppression.objects.filter(email=(email or "").strip().lower()).first()
+
+
 def _deliver(log, body, subject="", html=None):
-    """Email always goes out as text + branded HTML: `html` if given, else the provider builds it from the text."""
+    """Email always goes out as text + branded HTML: `html` if given, else the provider builds it from the text.
+    An address that hard-bounced earlier is not contacted again: the log is marked failed with the reason."""
+    if log.channel == Channel.EMAIL and (sup := suppression_for(log.destination)):
+        log.status, log.provider = NotificationLog.Status.FAILED, ""
+        log.error = SUPPRESSED_ERROR.format(date=timezone.localtime(sup.created_at).strftime("%d/%m/%Y"))
+        log.status_updated_at = timezone.now()
+        log.save()
+        return log
     provider = provider_for(log.channel)
     extra = {"html": html} if html else {}
     result = provider.send(log.destination, body, subject=subject, **extra)
@@ -432,5 +448,16 @@ def apply_delivery_event(channel, provider_message_id, status, error=""):
     provider_message_id = provider_message_id.strip().strip("<>")
     if status not in mapping or not provider_message_id:
         return 0
-    return NotificationLog.objects.filter(channel=channel, provider_message_id=provider_message_id).update(
-        status=mapping[status], error=error[:500], status_updated_at=timezone.now())
+    logs = NotificationLog.objects.filter(channel=channel, provider_message_id=provider_message_id)
+    if status == "bounced" and channel == Channel.EMAIL:
+        for log in logs:  # a hard bounce: never send to this address again (until an admin removes it)
+            EmailSuppression.objects.get_or_create(email=log.destination.strip().lower(), defaults={
+                "reason": error[:500], "provider": log.provider, "notification": log})
+    return logs.update(status=mapping[status], error=error[:500], status_updated_at=timezone.now())
+
+
+def remove_suppression(sup, *, request):
+    """An admin lets the address receive email again (e.g. the student fixed a full mailbox)."""
+    audit.record("messages.suppression_removed", request=request, entity=sup,
+                 meta={"email": sup.email, "reason": sup.reason, "since": sup.created_at.isoformat()})
+    sup.delete()

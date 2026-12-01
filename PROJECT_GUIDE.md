@@ -524,6 +524,9 @@ the traps we already hit:
    * **Delivery reports (Postmark)**: same URL, added under the server's **Webhooks** with *Delivery* and
      *Bounce* ticked. Hard bounces (HardBounce, BadEmailAddress, DnsError, ManuallyDeactivated) mark the
      message bounced; temporary ones are ignored because Postmark retries them.
+   * **Bounced emails**: every hard bounce reported by either webhook puts the address on the suppression list
+     (Messaging → *Bounced emails*). Nothing more is sent to it (the log says why), and the registration form
+     asks for a different address. Admins can *Allow again* once the address is fixed.
 3. For MiM SMS: whitelist the server's public IP and domain in sms.mimsms.com → Utility →
    Developer, save the API username, key and Sender ID, send a test SMS, activate.
 4. Create accounts for teammates under **Admins** (don't share logins).

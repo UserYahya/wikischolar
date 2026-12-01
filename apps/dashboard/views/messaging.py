@@ -11,7 +11,7 @@ from django.views.decorators.http import require_POST
 from apps.core import audit
 from apps.core.permissions import require_perm
 from apps.notifications import services as notify
-from apps.notifications.models import Channel, NotificationLog
+from apps.notifications.models import Channel, EmailSuppression, NotificationLog
 
 from .. import filters
 from ..forms import ComposeForm
@@ -189,3 +189,28 @@ def resend_failed(request, code):
     messages.success(request, f"Resending {count} message(s).")
     _report(request, batch, remaining)
     return redirect(_batch_url(batch, keep_sending=bool(remaining)))
+
+
+@require_perm("messages.view")
+def bounced_emails(request):
+    """Addresses that hard-bounced: nothing is sent to them until an admin removes them here."""
+    q = request.GET.get("q", "").strip()
+    rows = EmailSuppression.objects.select_related("notification")
+    if q:
+        rows = rows.filter(Q(email__icontains=q) | Q(notification__wikischolar_id__iexact=q))
+    page, qstring = paginate(request, rows, 100)
+    return render(request, "dashboard/bounced_emails.html", {
+        "page": page, "qstring": qstring, "q": q, "total": EmailSuppression.objects.count(),
+        "can_remove": request.user.has_perm_code("messages.send"),
+    })
+
+
+@require_POST
+@require_perm("messages.send")
+def bounced_email_remove(request, pk):
+    sup = EmailSuppression.objects.filter(pk=pk).first()
+    if sup is None:
+        raise Http404
+    notify.remove_suppression(sup, request=request)
+    messages.success(request, f"{sup.email} can receive email again.")
+    return redirect("dashboard:bounced_emails")

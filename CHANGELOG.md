@@ -17,6 +17,16 @@ affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md
     `/notifications/webhook/email/?token=…` URL; hard bounces mark the message bounced, temporary ones are
     ignored (Postmark retries them).
   - Migration `notifications 0010` adds the choice. 3 new tests.
+- **Bounced emails: no more email to an address that hard-bounced.** When the Postmark (or Brevo) webhook
+  reports a hard bounce, usually a mistyped address or a mailbox that doesn't exist, the address goes on a
+  suppression list (`EmailSuppression`, migration `notifications 0011`):
+  - Every later email to it (verification code, confirmation, change notice, bulk) is not sent; its log shows
+    "Not delivered" with "Not sent: this address hard-bounced on …". Temporary (soft) bounces are not listed.
+  - The registration form refuses a bounced address before sending a code: "Emails to this address bounce
+    back: it may be mistyped or may not exist…" (with Bangla).
+  - New page **Messaging → Bounced emails** (anyone who can see Messages): search by address or WikiScholar ID,
+    the provider's reason, the student. Admins can **Allow again** (audit log `messages.suppression_removed`).
+  - 4 new tests.
 
 ## 2026-12-01 (2)
 
