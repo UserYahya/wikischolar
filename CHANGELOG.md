@@ -3,6 +3,42 @@
 What changed, newest first. Every improvement adds an entry here and updates the documents it
 affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md)).
 
+## 2026-12-01 (3)
+
+### Added
+- **Backup email service: registration keeps working when the main email service is blocked.**
+  On Dashboard → Email & SMS settings a Super Admin can save a second service (*Backup email service*).
+  - **When it is used:** whenever the main service fails to send: an SMTP refusal such as Google's `550`
+    (sending limit reached) or `421` (try again later), a refused login, a timeout or network error.
+  - **What happens:** the same email is sent again through the backup at once, so the registrant still gets the
+    verification code. If both services fail, the email is marked failed with both reasons.
+  - **Rest:** after a failure the main service rests for 10 minutes (`WS_EMAIL_FAILOVER_REST_MINUTES`).
+    Registration emails go straight to the backup, so nobody waits for a blocked service. Then the main service
+    is tried again by itself, and one success ends the incident. While it rests, the main service is still tried
+    as the last resort if the backup fails.
+  - **Which emails:** verification codes, registration confirmations and change notices always. Bulk messages
+    only when *Also use it for bulk messages* is ticked. It is off by default, so a large batch that hits the
+    main service's limit can't use up the backup's daily quota that registration needs; those bulk messages are
+    marked failed and can be resent from the batch page.
+  - **Sender and replies:** emails sent by the backup use its own verified From address and the main service's
+    Reply-to. The log row records `django-mail-backup`; Brevo delivery reports keep working.
+  - **Dashboard:** a notice on Email & SMS settings and on the Overview while the main service is failing (its
+    last answer, and when it is tried again), with *Try the main service again now*. Saving the main settings also
+    ends the rest. Each service has its own *Send test* button, and tests never fail over.
+  - **Safeguards:** the console can't be a backup, the backup can't be the main service's own account, and a
+    cache outage only means the main service is tried first.
+  - 27 new tests (370 in total). On the settings page, changing one form's provider no longer hides the other
+    forms' notes.
+
+### Upgrade notes
+- New migration `notifications.0010_email_backup_service`: one new column on `email_settings`
+  (`backup_for_bulk`, default false, added instantly). Azure runs it on deploy; on cPanel run `migrate` and
+  `collectstatic --noinput`, then Restart.
+- **Nothing changes until a backup service is saved and switched on.** To set it up: Dashboard → Email & SMS
+  settings → *Backup email service* → save a different service or account from the main one → *Send test through
+  backup* → tick *Use this service when the main email service fails*.
+- Optional `.env` setting `WS_EMAIL_FAILOVER_REST_MINUTES` (default 10).
+
 ## 2026-12-01 (2)
 
 ### Changed

@@ -46,6 +46,7 @@ def home(request):
         "heard_from": [(label, n, round(100 * n / heard_peak)) for label, n in heard_rows],
         "heard_answered": sum(heard.values()),
         "email": notify.email_delivery(),
+        "failover": notify.email_backup_status(),
         "can_set_email": can("settings.manage"),
         "can_students": can("students.view"), "can_schools": can("schools.view"),
         "can_places": can("reference.view"),
