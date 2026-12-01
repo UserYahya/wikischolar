@@ -18,10 +18,14 @@ _TOKEN = "\x00{}\x00"  # stands in for a placeholder while the text is escaped; 
 
 
 def _linkify(escaped):
+    # A web link reads "Open link", not its address: Brevo rewrites every href to its click-tracking
+    # URL, and link text showing one address while pointing elsewhere looks like phishing to spam
+    # filters. Email addresses keep their text (mailto links are not rewritten).
     def repl(m):
         url, email = m.group(1), m.group(2)
-        href = url if url else f"mailto:{email}"
-        return f'<a href="{href}" style="color:#0A6B4B;">{m.group(0)}</a>'
+        if url:
+            return f'<a href="{url}" style="color:#0A6B4B;">Open link</a>'
+        return f'<a href="mailto:{email}" style="color:#0A6B4B;">{email}</a>'
     return _LINK.sub(repl, escaped)
 
 

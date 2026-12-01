@@ -3,6 +3,15 @@
 What changed, newest first. Every improvement adds an entry here and updates the documents it
 affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md)).
 
+## 2026-12-01
+
+### Changed
+- **Emails: web addresses in the text become an "Open link" link instead of showing the address.**
+  - Brevo rewrites links into its click-tracking address, so a link whose text showed one web address but
+    pointed somewhere else looked like phishing to readers and spam filters. In the HTML part of every email
+    (system emails and Messages) a typed address like `https://wikischolar.bd/...` now shows as "Open link".
+    The plain-text part still shows the full address; email addresses are unchanged.
+
 ## 2026-11-23
 
 ### Changed
