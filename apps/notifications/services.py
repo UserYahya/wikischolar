@@ -404,9 +404,22 @@ BREVO_EVENTS = {"delivered": "delivered", "hard_bounce": "bounced", "invalid_ema
                 "blocked": "failed", "error": "failed"}
 
 
+# Postmark bounce types that mean the address will never work; others (Transient, SoftBounce…) are retried.
+POSTMARK_HARD_BOUNCES = {"HardBounce", "BadEmailAddress", "DnsError", "ManuallyDeactivated"}
+
+
 def normalize_event(event):
     """(message_id, status, error) from a webhook event: our generic format
-    {"message_id", "status", "error"} or Brevo's {"event", "message-id", "reason"}."""
+    {"message_id", "status", "error"}, Brevo's {"event", "message-id", "reason"} or Postmark's
+    {"RecordType": "Delivery" | "Bounce", "MessageID", "Type", "Description"}."""
+    if "RecordType" in event:  # Postmark
+        kind, status = event.get("RecordType"), ""
+        if kind == "Delivery":
+            status = "delivered"
+        elif kind == "Bounce" and event.get("Type") in POSTMARK_HARD_BOUNCES:
+            status = "bounced"
+        error = " ".join(str(event.get(k) or "") for k in ("Description", "Details")).strip() if kind == "Bounce" else ""
+        return str(event.get("MessageID") or ""), status, error
     if "event" in event:  # Brevo
         return (str(event.get("message-id") or event.get("message_id") or ""),
                 BREVO_EVENTS.get(str(event.get("event", "")).lower(), ""), str(event.get("reason") or ""))

@@ -121,6 +121,7 @@ class EmailSettings(models.Model):
     class Provider(models.TextChoices):
         BREVO = "brevo", "Brevo (SMTP relay)"
         BREVO_API = "brevo_api", "Brevo (HTTPS API: use when the host blocks SMTP)"
+        POSTMARK = "postmark", "Postmark (HTTPS API)"
         GMAIL = "gmail", "Google Mail / Workspace"
         SMTP = "smtp", "Other SMTP server"
         CONSOLE = "console", "Console (development: print, don't send)"
@@ -183,6 +184,9 @@ class EmailSettings(models.Model):
             return get_connection("django.core.mail.backends.console.EmailBackend")
         if self.provider == self.Provider.BREVO_API:
             return get_connection("apps.notifications.backends.BrevoApiBackend",
+                                  api_key=decrypt(self.password_encrypted), timeout=20)
+        if self.provider == self.Provider.POSTMARK:
+            return get_connection("apps.notifications.backends.PostmarkApiBackend",
                                   api_key=decrypt(self.password_encrypted), timeout=20)
         host, port, security = self.connection_params()
         return get_connection(

@@ -3,6 +3,21 @@
 What changed, newest first. Every improvement adds an entry here and updates the documents it
 affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md)).
 
+## 2026-12-02
+
+### Added
+- **Postmark (HTTPS API) email provider.** Verification codes sent through Brevo were soft-bouncing at
+  Gmail in bursts (up to every Gmail code for an hour), so a Super Admin can now choose **Postmark** on
+  Dashboard → Email & SMS settings:
+  - Only the Postmark **Server API token** is needed (no username); a Brevo key pasted by mistake is rejected.
+  - Sends over port 443 (`apps/notifications/backends.py`, `PostmarkApiBackend`) on the default `outbound`
+    transactional stream with **open and link tracking off**, plain text plus the HTML email, and the Reply-to.
+  - Postmark's own error is shown on a failed test or send (e.g. an unconfirmed From address).
+  - **Delivery reports**: Postmark's Delivery and Bounce webhooks work on the existing
+    `/notifications/webhook/email/?token=…` URL; hard bounces mark the message bounced, temporary ones are
+    ignored (Postmark retries them).
+  - Migration `notifications 0010` adds the choice. 3 new tests.
+
 ## 2026-12-01 (2)
 
 ### Changed

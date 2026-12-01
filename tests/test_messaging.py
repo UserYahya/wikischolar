@@ -330,5 +330,22 @@ class BatchTrackingTests(WSTestCase):
         self.assertEqual(self.client.post("/notifications/webhook/email/?token=bad", "{}",
                                           content_type="application/json").status_code, 403)
 
+    @override_settings(NOTIFICATIONS={**settings.NOTIFICATIONS, "WEBHOOK_TOKEN": "tok"})
+    def test_postmark_webhook_marks_delivered_and_hard_bounced_only(self):
+        a, b = self.batch.logs.exclude(pk=self.bounced.pk).order_by("pk")
+        NotificationLog.objects.filter(pk=a.pk).update(provider_message_id="pm-a")
+        NotificationLog.objects.filter(pk=b.pk).update(provider_message_id="pm-b")
+        events = [{"RecordType": "Bounce", "Type": "Transient", "MessageID": "pm-a", "Description": "try later"},
+                  {"RecordType": "Delivery", "MessageID": "pm-a", "Recipient": "x@gmail.com"},
+                  {"RecordType": "Bounce", "Type": "HardBounce", "MessageID": "pm-b",
+                   "Description": "The server was unable to deliver your message", "Details": "550 no such user"}]
+        for e in events:
+            r = self.client.post("/notifications/webhook/email/?token=tok", json.dumps(e),
+                                 content_type="application/json")
+            self.assertEqual(r.status_code, 200)
+        a.refresh_from_db(), b.refresh_from_db()
+        self.assertEqual((a.status, a.error, b.status), ("delivered", "", "bounced"))
+        self.assertIn("550 no such user", b.error)
+
     def test_batch_name_shown_on_student_page(self):
         self.assertContains(self.client.get(f"/dashboard/students/{self.ids[1]}/"), "Exam invite")

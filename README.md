@@ -88,15 +88,16 @@ English letters, digits and basic punctuation. Bangla digits are converted to 0-
 script is refused, both in the browser and on the server (`apps.core.utils.english_text`, the
 one rule every module uses). Reference data keeps its separate `name_bn` columns.
 
-## Email & SMS sending (Brevo / Google Mail / MiM SMS)
+## Email & SMS sending (Brevo / Postmark / Google Mail / MiM SMS)
 
 A Super Admin sets the sending account on **Dashboard → Email & SMS settings**: Brevo (SMTP relay),
 **Brevo (HTTPS API)** for hosts that block outgoing SMTP (API key `xkeysib-…`, sends over port 443),
+**Postmark (HTTPS API)** (Server API token, port 443, no open/link tracking),
 Google Mail / Workspace (App password), any other SMTP server, or Console for development.
 Every email is sent with a **Reply-to** (pre-filled `info@wikischolar.bd`, env `WS_REPLY_TO`).
 Bulk messages are **named batches**: search them on Messages, filter recipients by status
 (including *Not delivered*), download recipients as CSV, and filter students by message history
-(received / not sent yet / not delivered). Email delivery reports come from a Brevo webhook
+(received / not sent yet / not delivered). Email delivery reports come from a Brevo or Postmark webhook
 (`/notifications/webhook/email/?token=NOTIFY_WEBHOOK_TOKEN`).
 The password / SMTP key is stored encrypted (`WS_CREDENTIALS_KEY`, or derived from
 `DJANGO_SECRET_KEY`) and never shown again. Save, send a test email, then tick *Use these
