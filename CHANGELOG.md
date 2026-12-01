@@ -3,6 +3,14 @@
 What changed, newest first. Every improvement adds an entry here and updates the documents it
 affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md)).
 
+## 2026-12-01
+
+### Changed
+- **Email footer: the website link reads "Visit WikiScholar" instead of "wikischolar.bd".**
+  - Brevo rewrites links into its click-tracking address, so a link whose text showed one web address
+    but pointed somewhere else looked like phishing to readers and spam filters. Every email's footer
+    now has the words "Visit WikiScholar" (still linking to `WS_SITE_URL`). The contact address is unchanged.
+
 ## 2026-11-23
 
 ### Changed
