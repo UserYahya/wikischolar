@@ -149,7 +149,8 @@ class HtmlEmailTests(WSTestCase):
     def test_html_escapes_and_links(self):
         out = html_email.text_to_html("Hi <b>you</b>\nsee https://wikischolar.bd/x and mail info@wikischolar.bd")
         self.assertIn("&lt;b&gt;you&lt;/b&gt;", out)
-        self.assertIn('href="https://wikischolar.bd/x"', out)
+        self.assertIn('href="https://wikischolar.bd/x" style="color:#0A6B4B;">Open link</a>', out)
+        self.assertNotIn(">https://wikischolar.bd/x<", out)  # the address is never the link text
         self.assertIn('href="mailto:info@wikischolar.bd"', out)
 
     @override_settings(WIKISCHOLAR=ws(PUBLIC_URL=""))
