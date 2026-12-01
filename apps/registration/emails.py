@@ -120,6 +120,7 @@ def register():
         required=("code",),
         sample={"code": "123456", "minutes": str(settings.WIKISCHOLAR["OTP_TTL_MINUTES"])},
         html_values=_otp_html,
+        links=False,  # no links at all, to keep the code email as deliverable as possible
     ))
     notify.register_system_email(notify.SystemEmail(
         key=CONFIRMATION,

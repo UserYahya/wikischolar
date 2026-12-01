@@ -130,6 +130,20 @@ class HtmlEmailTests(WSTestCase):
         self.assertIn("letter-spacing:8px", html)  # the code box
         self.assertIn("https://registration.wikischolar.bd/static/img/wikischolar-logo-en.png", html)
         self.assertIn("A Wikimedia Bangladesh programme", html)
+        self.assertNotIn("<a ", html)  # no links at all in the code email
+        self.assertNotIn("href", html)
+
+    def test_otp_email_keeps_typed_addresses_as_plain_text(self):
+        from apps.notifications import services as notify
+        from apps.notifications.models import EmailTemplate
+        EmailTemplate.objects.create(key="registration.otp", subject="Code",
+                                     body="Code: {code}\nSee https://wikischolar.bd/x or mail info@wikischolar.bd")
+        html = notify.render_system_email_html("registration.otp", {"code": "123456", "minutes": "10"})
+        self.assertIn("https://wikischolar.bd/x", html)
+        self.assertNotIn("<a ", html)
+        # other emails keep their links
+        conf = notify.render_system_email_html("registration.confirmation", {"wikischolar_id": "WS-2027-000001"})
+        self.assertIn(">Visit WikiScholar</a>", conf)
 
     def test_confirmation_email_has_details_table(self):
         mail.outbox.clear()

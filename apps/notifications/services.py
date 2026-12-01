@@ -75,6 +75,8 @@ class SystemEmail:
     sample: dict = field(default_factory=dict)  # example values for the preview and test email
     # values -> {placeholder: HTML} for placeholders shown richly in the HTML email (a code box, a table…)
     html_values: Optional[Callable[[dict], dict]] = None
+    # False: the HTML part has no links at all (Brevo rewrites links to tracking URLs, which can hurt delivery)
+    links: bool = True
 
 
 _SYSTEM_EMAILS = {}
@@ -133,9 +135,10 @@ def render_system_email_html(key, values, base_url=None):
     """The HTML part of a system email: the saved wording in the WikiScholar layout."""
     email = get_system_email(key)
     subject, body, _ = system_email_text(key)
-    text, fragments = html_email.fill_html(body, values, email.html_values(values) if email.html_values else None)
+    text, fragments = html_email.fill_html(body, values, email.html_values(values) if email.html_values else None,
+                                           links=email.links)
     return html_email.render_html(text, subject=" ".join(fill(subject, values).split()), fragments=fragments,
-                                  base_url=base_url)
+                                  base_url=base_url, links=email.links)
 
 
 @transaction.atomic
