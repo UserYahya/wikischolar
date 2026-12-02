@@ -330,5 +330,100 @@ class BatchTrackingTests(WSTestCase):
         self.assertEqual(self.client.post("/notifications/webhook/email/?token=bad", "{}",
                                           content_type="application/json").status_code, 403)
 
+    @override_settings(NOTIFICATIONS={**settings.NOTIFICATIONS, "WEBHOOK_TOKEN": "tok"})
+    def test_postmark_webhook_marks_delivered_and_hard_bounced_only(self):
+        a, b = self.batch.logs.exclude(pk=self.bounced.pk).order_by("pk")
+        NotificationLog.objects.filter(pk=a.pk).update(provider_message_id="pm-a")
+        NotificationLog.objects.filter(pk=b.pk).update(provider_message_id="pm-b")
+        events = [{"RecordType": "Bounce", "Type": "Transient", "MessageID": "pm-a", "Description": "try later"},
+                  {"RecordType": "Delivery", "MessageID": "pm-a", "Recipient": "x@gmail.com"},
+                  {"RecordType": "Bounce", "Type": "HardBounce", "MessageID": "pm-b",
+                   "Description": "The server was unable to deliver your message", "Details": "550 no such user"}]
+        for e in events:
+            r = self.client.post("/notifications/webhook/email/?token=tok", json.dumps(e),
+                                 content_type="application/json")
+            self.assertEqual(r.status_code, 200)
+        a.refresh_from_db(), b.refresh_from_db()
+        self.assertEqual((a.status, a.error, b.status), ("delivered", "", "bounced"))
+        self.assertIn("550 no such user", b.error)
+
     def test_batch_name_shown_on_student_page(self):
         self.assertContains(self.client.get(f"/dashboard/students/{self.ids[1]}/"), "Exam invite")
+
+
+@override_settings(NOTIFICATIONS={**settings.NOTIFICATIONS, "WEBHOOK_TOKEN": "tok"})
+class BouncedEmailTests(WSTestCase):
+    """A hard bounce (usually a mistyped address) stops all further email to that address."""
+
+    def setUp(self):
+        super().setUp()
+        self.ids = [self.register(email=f"t{i}@gmail.com")["wikischolar_id"] for i in range(3)]
+        self.client.force_login(self.admin)
+
+    def send_batch(self, name):
+        self.client.post("/dashboard/messages/compose/", {
+            "name": name, "channel": "email", "subject": "Hi", "body": "Hello", "confirm_count": 3})
+        return EmailBatch.objects.get(name=name)
+
+    def webhook(self, event):
+        r = self.client.post("/notifications/webhook/email/?token=tok", json.dumps(event),
+                             content_type="application/json")
+        self.assertEqual(r.status_code, 200)
+
+    def test_hard_bounce_stops_further_email_and_soft_bounce_does_not(self):
+        from apps.notifications.models import EmailSuppression
+        first = self.send_batch("First")
+        hard, soft, _ = first.logs.order_by("wikischolar_id")
+        NotificationLog.objects.filter(pk=hard.pk).update(provider_message_id="pm-hard")
+        NotificationLog.objects.filter(pk=soft.pk).update(provider_message_id="pm-soft")
+        self.webhook({"RecordType": "Bounce", "Type": "Transient", "MessageID": "pm-soft", "Description": "later"})
+        self.webhook({"RecordType": "Bounce", "Type": "HardBounce", "MessageID": "pm-hard",
+                      "Description": "Unknown user", "Details": "550 5.1.1 no such user"})
+        self.assertEqual(list(EmailSuppression.objects.values_list("email", flat=True)), [hard.destination])
+        self.assertIn("550 5.1.1", EmailSuppression.objects.get().reason)
+
+        mail.outbox.clear()
+        second = self.send_batch("Second")
+        self.assertEqual(sorted(m.to[0] for m in mail.outbox),
+                         sorted(l.destination for l in first.logs.exclude(pk=hard.pk)))
+        skipped = second.logs.get(destination=hard.destination)
+        self.assertEqual(skipped.status, "failed")
+        self.assertIn("hard-bounced", skipped.error)
+        self.assertEqual(notify.batch_stats(second)["not_delivered"], 1)
+
+    def test_brevo_hard_bounce_is_suppressed_too(self):
+        from apps.notifications.models import EmailSuppression
+        log = self.send_batch("First").logs.first()
+        NotificationLog.objects.filter(pk=log.pk).update(provider_message_id="b-1@smtp-relay.mailin.fr")
+        self.webhook({"event": "hard_bounce", "message-id": "<b-1@smtp-relay.mailin.fr>", "reason": "user unknown"})
+        self.assertTrue(EmailSuppression.objects.filter(email=log.destination).exists())
+
+    def test_registration_form_refuses_a_bounced_address(self):
+        from apps.notifications.models import EmailSuppression
+        EmailSuppression.objects.create(email="typo@gmial.com", reason="no such domain")
+        self.client.get("/")
+        mail.outbox.clear()
+        r = self.post_json("/api/registration/email/send-otp/", {"email": "Typo@gmial.com", "confirm_typo": True})
+        self.assertEqual((r.status_code, r.json()["error"]), (409, "email_bounced"))
+        self.assertEqual(mail.outbox, [])
+
+    def test_bounced_page_lists_and_admin_can_allow_again(self):
+        from apps.notifications.models import EmailSuppression
+        log = self.send_batch("First").logs.get(wikischolar_id=self.ids[1])
+        sup = EmailSuppression.objects.create(email=log.destination, reason="mailbox gone", notification=log)
+        self.client.force_login(self.viewer)
+        page = self.client.get("/dashboard/messages/bounced/")
+        self.assertContains(page, log.destination)
+        self.assertContains(page, f"/dashboard/students/{self.ids[1]}/")
+        self.assertNotContains(page, "Allow again")
+        self.assertEqual(self.client.post(f"/dashboard/messages/bounced/{sup.pk}/remove/").status_code, 403)
+        self.assertEqual(self.client.get("/dashboard/messages/bounced/", {"q": "nobody"}).context["page"].paginator.count, 0)
+
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get("/dashboard/messages/bounced/"), "Allow again")
+        self.client.post(f"/dashboard/messages/bounced/{sup.pk}/remove/")
+        self.assertFalse(EmailSuppression.objects.exists())
+        self.assertTrue(AuditLog.objects.filter(action="messages.suppression_removed").exists())
+        mail.outbox.clear()
+        self.send_batch("After")
+        self.assertEqual(len(mail.outbox), 3)

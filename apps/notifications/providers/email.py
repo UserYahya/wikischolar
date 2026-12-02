@@ -27,7 +27,10 @@ def _about_the_address(exc):
     """True when the server refused this particular address (unknown user, bad syntax: SMTP 501 / 553
     or an enhanced code 5.1.x). That says nothing about the service itself, so the main service is
     not rested for it. Every other refusal (sending limit, policy block, "try again later") is about
-    the service."""
+    the service. An API provider's refusal of one address (backends.RecipientRefused) counts too."""
+    from ..backends import RecipientRefused
+    if isinstance(exc, RecipientRefused):
+        return True
     if not isinstance(exc, smtplib.SMTPRecipientsRefused) or not exc.recipients:
         return False
     for code, reply in exc.recipients.values():

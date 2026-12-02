@@ -648,6 +648,51 @@ class EmailSettingsTests(WSTestCase):
              {"email": "noreply@wikimedia.org.bd", "name": "WikiScholar"})])
         self.assertTrue(AuditLog.objects.filter(action="settings.email_tested", meta__ok=True).exists())
 
+    def test_postmark_sends_over_https_without_tracking(self):
+        import json
+        from unittest import mock
+        self.client.force_login(self.super)
+        r = self.client.post("/dashboard/settings/email/", self.form(provider="postmark", username="",
+                                                                     password="pm-server-token"))
+        self.assertEqual(r.status_code, 302)
+        calls = []
+
+        class Resp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return b'{"ErrorCode": 0, "Message": "OK", "MessageID": "b7bc2f4a-e38e-4336-af7d-e6c392c2f817"}'
+
+        def fake_urlopen(req, timeout):
+            calls.append((req.full_url, req.get_header("X-postmark-server-token"), json.loads(req.data)))
+            return Resp()
+
+        with mock.patch("apps.notifications.backends.urllib.request.urlopen", fake_urlopen):
+            r = self.post_json("/api/registration/email/send-otp/", {"email": "rahim@gmail.com"})
+            self.assertEqual(r.status_code, 200, r.content)
+        (url, token, p), = calls
+        self.assertEqual((url, token, p["To"], p["From"], p["MessageStream"], p["TrackOpens"], p["TrackLinks"]),
+                         ("https://api.postmarkapp.com/email", "pm-server-token", "rahim@gmail.com",
+                          "WikiScholar <noreply@wikimedia.org.bd>", "outbound", False, "None"))
+        self.assertIn("verification code", p["TextBody"])
+        self.assertIn("<html", p["HtmlBody"])
+        from apps.notifications.models import NotificationLog
+        self.assertEqual(NotificationLog.objects.get(kind="otp").provider_message_id,
+                         "b7bc2f4a-e38e-4336-af7d-e6c392c2f817")
+
+    def test_postmark_rejects_a_brevo_key_and_shows_api_errors(self):
+        import io
+        import urllib.error
+        from unittest import mock
+        self.client.force_login(self.super)
+        r = self.client.post("/dashboard/settings/email/", self.form(provider="postmark", password="xkeysib-x"))
+        self.assertIn("Postmark Server API token", r.context["form"].errors["password"][0])
+        self.client.post("/dashboard/settings/email/", self.form(provider="postmark", password="bad"))
+        err = urllib.error.HTTPError("u", 422, "Unprocessable", {}, io.BytesIO(
+            b'{"ErrorCode": 400, "Message": "The From address does not match a Sender Signature"}'))
+        with mock.patch("apps.notifications.backends.urllib.request.urlopen", side_effect=err):
+            r = self.client.post("/dashboard/settings/email/", {"op": "test", "to": "me@example.org"}, follow=True)
+        self.assertContains(r, "Postmark API error 422: The From address does not match a Sender Signature (code 400)")
+
     def test_changing_provider_needs_a_new_secret(self):
         self.client.force_login(self.super)
         self.client.post("/dashboard/settings/email/", self.form(provider="gmail", username="ws@gmail.com"))

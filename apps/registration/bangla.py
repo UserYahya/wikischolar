@@ -52,6 +52,8 @@ MESSAGES = {
     "The security check didn't pass or has expired. Please do it again.":
         "নিরাপত্তা যাচাই সফল হয়নি বা মেয়াদ শেষ হয়ে গেছে। আবার করুন।",
     "Complete the security check first.": "আগে নিরাপত্তা যাচাইটি সম্পন্ন করুন।",
+    "Emails to this address bounce back: it may be mistyped or may not exist. Check it, or use a different email address.":
+        "এই ঠিকানায় পাঠানো ইমেইল ফেরত আসছে: ঠিকানাটি ভুল লেখা হতে পারে বা এর অস্তিত্ব নাও থাকতে পারে। দেখে নিন, অথবা অন্য একটি ইমেইল ঠিকানা ব্যবহার করুন।",
     "This email address is already registered for another student. Please use a different email address.":
         "এই ইমেইল ঠিকানা দিয়ে অন্য একজন শিক্ষার্থী আগেই নিবন্ধন করেছে। অন্য একটি ইমেইল ঠিকানা ব্যবহার করুন।",
     # Messages built in register.js

@@ -3,6 +3,31 @@
 What changed, newest first. Every improvement adds an entry here and updates the documents it
 affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md)).
 
+## 2026-12-02
+
+### Added
+- **Postmark (HTTPS API) email provider.** Verification codes sent through Brevo were soft-bouncing at
+  Gmail in bursts (up to every Gmail code for an hour), so a Super Admin can now choose **Postmark** on
+  Dashboard → Email & SMS settings:
+  - Only the Postmark **Server API token** is needed (no username); a Brevo key pasted by mistake is rejected.
+  - Sends over port 443 (`apps/notifications/backends.py`, `PostmarkApiBackend`) on the default `outbound`
+    transactional stream with **open and link tracking off**, plain text plus the HTML email, and the Reply-to.
+  - Postmark's own error is shown on a failed test or send (e.g. an unconfirmed From address).
+  - **Delivery reports**: Postmark's Delivery and Bounce webhooks work on the existing
+    `/notifications/webhook/email/?token=…` URL; hard bounces mark the message bounced, temporary ones are
+    ignored (Postmark retries them).
+  - Migration `notifications 0011` adds the choice (together with the bounced-emails table below). 3 new tests.
+- **Bounced emails: no more email to an address that hard-bounced.** When the Postmark (or Brevo) webhook
+  reports a hard bounce, usually a mistyped address or a mailbox that doesn't exist, the address goes on a
+  suppression list (`EmailSuppression`, table `email_suppressions`, migration `notifications 0011`):
+  - Every later email to it (verification code, confirmation, change notice, bulk) is not sent; its log shows
+    "Not delivered" with "Not sent: this address hard-bounced on …". Temporary (soft) bounces are not listed.
+  - The registration form refuses a bounced address before sending a code: "Emails to this address bounce
+    back: it may be mistyped or may not exist…" (with Bangla).
+  - New page **Messaging → Bounced emails** (anyone who can see Messages): search by address or WikiScholar ID,
+    the provider's reason, the student. Admins can **Allow again** (audit log `messages.suppression_removed`).
+  - 4 new tests.
+
 ## 2026-12-01 (3)
 
 ### Added

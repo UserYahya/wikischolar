@@ -19,7 +19,8 @@ from django.utils.module_loading import import_string
 from apps.core import audit, ids
 
 from . import html_email
-from .models import Channel, EmailBatch, EmailSettings, EmailTemplate, NotificationLog, SmsBatch, SmsSettings
+from .models import (Channel, EmailBatch, EmailSettings, EmailSuppression, EmailTemplate, NotificationLog, SmsBatch,
+                     SmsSettings)
 
 _providers = {}
 
@@ -44,10 +45,26 @@ def render(template, student):
     return template.replace("{name}", student.student_name).replace("{wikischolar_id}", student.wikischolar_id)
 
 
+SUPPRESSED_ERROR = "Not sent: this address hard-bounced on {date} (see Bounced emails)."
+
+
+def suppression_for(email):
+    """The EmailSuppression row if this address hard-bounced earlier, else None."""
+    return EmailSuppression.objects.filter(email=(email or "").strip().lower()).first()
+
+
 def _deliver(log, body, subject="", html=None):
     """Email always goes out as text + branded HTML: `html` if given, else the provider builds it from the text.
     An email the main service fails to send is retried through the backup service when one is switched on
-    (registration emails always; bulk messages only if the backup allows it): providers/email.py."""
+    (registration emails always; bulk messages only if the backup allows it): providers/email.py.
+
+    An address that hard-bounced earlier is not contacted again: the log is marked failed with the reason."""
+    if log.channel == Channel.EMAIL and (sup := suppression_for(log.destination)):
+        log.status, log.provider = NotificationLog.Status.FAILED, ""
+        log.error = SUPPRESSED_ERROR.format(date=timezone.localtime(sup.created_at).strftime("%d/%m/%Y"))
+        log.status_updated_at = timezone.now()
+        log.save()
+        return log
     provider = provider_for(log.channel)
     extra = {"html": html} if html else {}
     if log.channel == Channel.EMAIL and getattr(provider, "handles_backup", False):
@@ -424,9 +441,22 @@ BREVO_EVENTS = {"delivered": "delivered", "hard_bounce": "bounced", "invalid_ema
                 "blocked": "failed", "error": "failed"}
 
 
+# Postmark bounce types that mean the address will never work; others (Transient, SoftBounce…) are retried.
+POSTMARK_HARD_BOUNCES = {"HardBounce", "BadEmailAddress", "DnsError", "ManuallyDeactivated"}
+
+
 def normalize_event(event):
     """(message_id, status, error) from a webhook event: our generic format
-    {"message_id", "status", "error"} or Brevo's {"event", "message-id", "reason"}."""
+    {"message_id", "status", "error"}, Brevo's {"event", "message-id", "reason"} or Postmark's
+    {"RecordType": "Delivery" | "Bounce", "MessageID", "Type", "Description"}."""
+    if "RecordType" in event:  # Postmark
+        kind, status = event.get("RecordType"), ""
+        if kind == "Delivery":
+            status = "delivered"
+        elif kind == "Bounce" and event.get("Type") in POSTMARK_HARD_BOUNCES:
+            status = "bounced"
+        error = " ".join(str(event.get(k) or "") for k in ("Description", "Details")).strip() if kind == "Bounce" else ""
+        return str(event.get("MessageID") or ""), status, error
     if "event" in event:  # Brevo
         return (str(event.get("message-id") or event.get("message_id") or ""),
                 BREVO_EVENTS.get(str(event.get("event", "")).lower(), ""), str(event.get("reason") or ""))
@@ -439,5 +469,16 @@ def apply_delivery_event(channel, provider_message_id, status, error=""):
     provider_message_id = provider_message_id.strip().strip("<>")
     if status not in mapping or not provider_message_id:
         return 0
-    return NotificationLog.objects.filter(channel=channel, provider_message_id=provider_message_id).update(
-        status=mapping[status], error=error[:500], status_updated_at=timezone.now())
+    logs = NotificationLog.objects.filter(channel=channel, provider_message_id=provider_message_id)
+    if status == "bounced" and channel == Channel.EMAIL:
+        for log in logs:  # a hard bounce: never send to this address again (until an admin removes it)
+            EmailSuppression.objects.get_or_create(email=log.destination.strip().lower(), defaults={
+                "reason": error[:500], "provider": log.provider, "notification": log})
+    return logs.update(status=mapping[status], error=error[:500], status_updated_at=timezone.now())
+
+
+def remove_suppression(sup, *, request):
+    """An admin lets the address receive email again (e.g. the student fixed a full mailbox)."""
+    audit.record("messages.suppression_removed", request=request, entity=sup,
+                 meta={"email": sup.email, "reason": sup.reason, "since": sup.created_at.isoformat()})
+    sup.delete()

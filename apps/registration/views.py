@@ -11,6 +11,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.core import ratelimit, turnstile
 from apps.core.utils import client_ip
+from apps.notifications import services as notify
 
 from . import bangla, services
 from .choices import Gender, GuardianRelation, HeardFrom
@@ -29,6 +30,8 @@ MESSAGES = {
     "send_failed": "We couldn't send the code. Check the email address and try again.",
     "email_taken": services.EMAIL_TAKEN_MESSAGE,
     "security_check": "The security check didn't pass or has expired. Please do it again.",
+    "email_bounced": "Emails to this address bounce back: it may be mistyped or may not exist. "
+                     "Check it, or use a different email address.",
 }
 
 
@@ -94,6 +97,9 @@ def send_otp(request):
     # form can't be used to test many addresses quickly).
     if services.email_registered(email):
         return _err("email_taken", 409)
+    # A hard bounce earlier (usually a typo): don't send again, ask for the right address
+    if notify.suppression_for(email):
+        return _err("email_bounced", 409)
     ev, code, log = services.start_email_verification(email, request=request)
     if log.status == "failed":
         return _err("send_failed", 502)

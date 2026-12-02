@@ -299,7 +299,7 @@ Analytics) will plug into the same app.
   is loaded from `WS_PUBLIC_URL`.
 * **Students** also shows and filters **who filled in the form** (student / guardian), and exports it.
 * **Email & SMS settings** (Super Admin): email provider (Brevo SMTP relay, Brevo HTTPS API for
-  hosts that block SMTP, Google Mail/Workspace, other SMTP, console), From name/address,
+  hosts that block SMTP, Postmark HTTPS API, Google Mail/Workspace, other SMTP, console), From name/address,
   **Reply-to** (pre-filled with `info@wikischolar.bd`; every email, including OTP, confirmation and
   bulk, carries it; blank falls back to `WS_REPLY_TO`); MiM SMS credentials. Secrets stored
   encrypted. Test email, test SMS, MiM SMS balance.
@@ -343,7 +343,7 @@ Analytics) will plug into the same app.
 | Cache / rate limits | Redis if `REDIS_URL` is set; else database cache (`DJANGO_CACHE=db`); else in-process memory (single process only) |
 | Encryption of stored secrets | `cryptography` (Fernet) |
 | App server | gunicorn (Docker/VPS) or Phusion Passenger (cPanel, via `passenger_wsgi.py`) |
-| Email | Django email: SMTP (Brevo relay, Gmail, any SMTP) or Brevo's HTTPS API (`apps/notifications/backends.py`, port 443) |
+| Email | Django email: SMTP (Brevo relay, Gmail, any SMTP) or the Brevo / Postmark HTTPS APIs (`apps/notifications/backends.py`, port 443) |
 | SMS | MiM SMS API v2 (`/V2/SMS`, transactional) |
 
 Python dependencies (`requirements.txt`): Django, psycopg[binary], gunicorn, whitenoise,
@@ -524,6 +524,10 @@ the traps we already hit:
    * **Brevo (SMTP relay)**: SMTP login (`…@smtp-brevo.com`) + SMTP key (`xsmtpsib-…`).
    * **Brevo (HTTPS API)**: only an API key (`xkeysib-…`). Use it when the test email fails with a
      timeout or "Network is unreachable": many shared hosts block outgoing SMTP.
+   * **Postmark (HTTPS API)**: only the Server API token (Postmark → your server → API Tokens). Sends over
+     port 443 on the default `outbound` transactional stream with open and link tracking off. Verify the
+     From domain in Postmark (DKIM + Return-Path DNS records) first; new Postmark accounts need approval
+     before they can send to other addresses.
    * **Google Mail**: full address + App password (needs 2-Step Verification); ~500/day (Workspace ~2,000).
    * **Backup service (recommended):** in the *Backup email service* section save a second, different
      service (for example Google Mail as the main one and Brevo's API as the backup) → *Send test
@@ -539,6 +543,12 @@ the traps we already hit:
      `https://<your-domain>/notifications/webhook/email/?token=<NOTIFY_WEBHOOK_TOKEN>` and the events
      *Delivered, Hard bounce, Invalid email, Blocked, Error*. Brevo then marks each message
      delivered or bounced.
+   * **Delivery reports (Postmark)**: same URL, added under the server's **Webhooks** with *Delivery* and
+     *Bounce* ticked. Hard bounces (HardBounce, BadEmailAddress, DnsError, ManuallyDeactivated) mark the
+     message bounced; temporary ones are ignored because Postmark retries them.
+   * **Bounced emails**: every hard bounce reported by either webhook puts the address on the suppression list
+     (Messaging → *Bounced emails*). Nothing more is sent to it (the log says why), and the registration form
+     asks for a different address. Admins can *Allow again* once the address is fixed.
 3. For MiM SMS: whitelist the server's public IP and domain in sms.mimsms.com → Utility →
    Developer, save the API username, key and Sender ID, send a test SMS, activate.
 4. Create accounts for teammates under **Admins** (don't share logins).

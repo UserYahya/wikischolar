@@ -98,6 +98,10 @@ class RegionForm(forms.ModelForm):
         return english_text(self.cleaned_data["name"])
 
 
+# Providers that only need an API key (no username)
+API_PROVIDERS = (EmailSettings.Provider.BREVO_API, EmailSettings.Provider.POSTMARK)
+
+
 class EmailSettingsForm(forms.ModelForm):
     password = forms.CharField(
         widget=forms.PasswordInput(render_value=False, attrs={"autocomplete": "new-password"}), required=False,
@@ -116,7 +120,7 @@ class EmailSettingsForm(forms.ModelForm):
         provider = data.get("provider")
         if provider == EmailSettings.Provider.CONSOLE:
             return data
-        if not data.get("username") and provider != EmailSettings.Provider.BREVO_API:
+        if not data.get("username") and provider not in API_PROVIDERS:
             self.add_error("username", "Required for this provider.")
         if not data.get("password") and not self.instance.has_password:
             self.add_error("password", "Required for this provider.")
@@ -126,6 +130,9 @@ class EmailSettingsForm(forms.ModelForm):
         if provider == EmailSettings.Provider.BREVO_API and (data.get("password") or "").startswith("xsmtpsib-"):
             self.add_error("password", "That is a Brevo SMTP key. Use an API key (starts with xkeysib-) "
                                        "from SMTP & API → API keys, or choose “Brevo (SMTP relay)”.")
+        if provider == EmailSettings.Provider.POSTMARK and (data.get("password") or "").startswith(("xkeysib-", "xsmtpsib-")):
+            self.add_error("password", "That is a Brevo key. Use the Postmark Server API token "
+                                       "(your server → API Tokens).")
         if provider == EmailSettings.Provider.SMTP and not data.get("host"):
             self.add_error("host", "Enter the SMTP server host name.")
         return data

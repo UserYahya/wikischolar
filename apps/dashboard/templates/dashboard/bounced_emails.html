@@ -1,0 +1,27 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Bounced emails{% endblock %}
+{% block content %}
+<header class="page-head"><h1>Bounced emails <span class="count">{{ total }}</span></h1></header>
+<p class="lede">Addresses whose email came back as a <strong>hard bounce</strong>: usually a mistyped address, or a mailbox that doesn't
+  exist. Nothing more is sent to them: messages to them show as “Not delivered”, and the registration form asks for a different
+  address. Addresses are added automatically by the email provider's delivery reports (Postmark or Brevo webhook). Remove one only
+  when the address has been fixed or confirmed to work.</p>
+<form method="get" class="toolbar" role="search">
+  <label for="sq" class="visually-hidden">Search bounced emails</label>
+  <input id="sq" name="q" value="{{ q }}" placeholder="Email address or WikiScholar ID">
+  <button class="btn">Search</button>{% if q %}<a class="link" href="{% url 'dashboard:bounced_emails' %}">Clear</a>{% endif %}
+</form>
+{% if page.object_list %}
+<div class="scroll"><table class="data">
+  <thead><tr><th>Email address</th><th>Reason</th><th>Student</th><th>Bounced</th><th></th></tr></thead>
+  <tbody>{% for s in page.object_list %}<tr>
+    <td>{{ s.email }}</td>
+    <td><small>{{ s.reason|default:"—" }}</small>{% if s.provider %}<br><small class="muted">{{ s.provider }}</small>{% endif %}</td>
+    <td>{% if s.notification and s.notification.wikischolar_id %}<a href="{% url 'dashboard:student' s.notification.wikischolar_id %}">{{ s.notification.wikischolar_id }}</a>{% elif s.notification %}{{ s.notification.get_kind_display }}{% else %}—{% endif %}</td>
+    <td class="nowrap">{{ s.created_at|date:"d/m/Y H:i" }}</td>
+    <td class="nowrap">{% if can_remove %}<form method="post" action="{% url 'dashboard:bounced_email_remove' s.pk %}">{% csrf_token %}<button class="btn small">Allow again</button></form>{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+{% include "dashboard/_pagination.html" %}
+{% else %}<p class="empty">{% if q %}No bounced address matches “{{ q }}”.{% else %}No bounced addresses.{% endif %}</p>{% endif %}
+{% endblock %}

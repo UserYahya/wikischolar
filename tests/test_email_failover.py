@@ -439,3 +439,32 @@ class OldBehaviourTests(WSTestCase):
         log = NotificationLog.objects.get(kind="otp")
         self.assertEqual((log.status, log.provider), ("sent", "django-mail"))
         self.assertEqual(notify.email_backup_status(), {"backup": None, "failure": None})
+
+
+class PostmarkAndBounceWithBackupTests(WSTestCase):
+    def test_postmark_inactive_recipient_is_about_the_address_not_the_service(self):
+        import io
+        import urllib.error
+        from unittest import mock
+
+        from apps.notifications.backends import PostmarkApiBackend, RecipientRefused
+        from apps.notifications.providers.email import _about_the_address
+        err = urllib.error.HTTPError("u", 422, "Unprocessable", {}, io.BytesIO(
+            b'{"ErrorCode": 406, "Message": "You tried to send to recipient(s) that have been marked as inactive."}'))
+        with mock.patch("apps.notifications.backends.urllib.request.urlopen", side_effect=err):
+            with self.assertRaises(RecipientRefused) as ctx:
+                PostmarkApiBackend(api_key="t")._post({})
+        self.assertTrue(_about_the_address(ctx.exception))
+        self.assertFalse(_about_the_address(RuntimeError("Postmark API error 401: bad token")))
+
+    def test_bounced_address_is_not_sent_through_the_backup_either(self):
+        from unittest import mock
+
+        from apps.notifications import services as notify
+        from apps.notifications.models import EmailSuppression
+        EmailSuppression.objects.create(email="gone@gmail.com", reason="no such user")
+        with mock.patch("apps.notifications.providers.email.DjangoMailProvider.send") as send:
+            log = notify.send_transactional_email("otp", "gone@gmail.com", "Code", "123456")
+        send.assert_not_called()
+        self.assertEqual(log.status, "failed")
+        self.assertIn("hard-bounced", log.error)

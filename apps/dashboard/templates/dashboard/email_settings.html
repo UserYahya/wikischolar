@@ -50,6 +50,13 @@
         generate a key (starts with <code>xkeysib-</code>) and paste it as the password. No username is needed.</p>
       <p>The From address must be a sender or domain verified in Brevo.</p>
     </div>
+    <div class="span2 provider-note" data-for="postmark">
+      <p><strong>Postmark:</strong> sends over port 443 (works on hosts that block SMTP), with open and link
+        tracking off. In Postmark open your <em>server → API Tokens</em> and paste the <em>Server API token</em>
+        as the password. No username is needed. Emails use the default <em>outbound</em> (transactional) stream.</p>
+      <p>The From address must be a confirmed sender signature or a verified domain (DKIM + Return-Path) in Postmark.
+        Delivery reports: in the server's <em>Webhooks</em>, add <code>https://&lt;this site&gt;/notifications/webhook/email/?token=&lt;NOTIFY_WEBHOOK_TOKEN&gt;</code> with <em>Delivery</em> and <em>Bounce</em> ticked.</p>
+    </div>
     <div class="span2 provider-note" data-for="gmail">
       <p><strong>Google Mail:</strong> username is the full Gmail / Workspace address. Password must be an
         <em>App password</em> (Google Account → Security → 2-Step Verification → App passwords), not the normal password.</p>
@@ -121,6 +128,11 @@
       <p><strong>Brevo HTTPS API:</strong> paste an API key (starts with <code>xkeysib-</code>, from Brevo → SMTP &amp; API → API keys)
         as the password; no username is needed. It works even when the host blocks outgoing SMTP. The From address must
         be a sender or domain verified in Brevo.</p>
+    </div>
+    <div class="span2 provider-note" data-for="postmark">
+      <p><strong>Postmark:</strong> paste the <em>Server API token</em> (Postmark → your server → API Tokens) as the password;
+        no username is needed. Sends over port 443 with open and link tracking off. The From address must be a confirmed
+        sender signature or verified domain in Postmark.</p>
     </div>
     <div class="span2 provider-note" data-for="gmail">
       <p><strong>Google Mail:</strong> username is the full Gmail / Workspace address, password an <em>App password</em>.
@@ -234,7 +246,7 @@
       form.querySelectorAll(".provider-note").forEach((n) => { n.hidden = n.dataset.for !== p; });
       form.querySelectorAll("[data-smtp]").forEach((n) => { n.hidden = p !== "smtp"; });
       form.querySelectorAll("[data-cred]").forEach((n) => { n.hidden = p === "console"; });
-      form.querySelectorAll("[data-user]").forEach((n) => { n.hidden = p === "console" || p === "brevo_api"; });
+      form.querySelectorAll("[data-user]").forEach((n) => { n.hidden = ["console", "brevo_api", "postmark"].includes(p); });
     };
     sel.addEventListener("change", sync);
     sync();

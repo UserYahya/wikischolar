@@ -124,6 +124,7 @@ class EmailSettings(models.Model):
     class Provider(models.TextChoices):
         BREVO = "brevo", "Brevo (SMTP relay)"
         BREVO_API = "brevo_api", "Brevo (HTTPS API: use when the host blocks SMTP)"
+        POSTMARK = "postmark", "Postmark (HTTPS API)"
         GMAIL = "gmail", "Google Mail / Workspace"
         SMTP = "smtp", "Other SMTP server"
         CONSOLE = "console", "Console (development: print, don't send)"
@@ -178,7 +179,7 @@ class EmailSettings(models.Model):
     def short_name(self):
         """The service in a few words, for notices ("…going through the backup service (Brevo (API))")."""
         P = self.Provider
-        return {P.BREVO: "Brevo (SMTP)", P.BREVO_API: "Brevo (API)", P.GMAIL: "Google Mail",
+        return {P.BREVO: "Brevo (SMTP)", P.BREVO_API: "Brevo (API)", P.POSTMARK: "Postmark", P.GMAIL: "Google Mail",
                 P.CONSOLE: "Console"}.get(self.provider) or self.host or "SMTP server"
 
     @property
@@ -207,6 +208,9 @@ class EmailSettings(models.Model):
             return get_connection("django.core.mail.backends.console.EmailBackend")
         if self.provider == self.Provider.BREVO_API:
             return get_connection("apps.notifications.backends.BrevoApiBackend",
+                                  api_key=decrypt(self.password_encrypted), timeout=20)
+        if self.provider == self.Provider.POSTMARK:
+            return get_connection("apps.notifications.backends.PostmarkApiBackend",
                                   api_key=decrypt(self.password_encrypted), timeout=20)
         host, port, security = self.connection_params()
         return get_connection(
@@ -294,3 +298,21 @@ class EmailTemplate(models.Model):
 
     def __str__(self):
         return self.key
+
+
+class EmailSuppression(models.Model):
+    """An address that hard-bounced (mistyped, or the mailbox doesn't exist). Nothing more is sent to
+    it until an admin removes it on Dashboard -> Bounced emails. Added by the provider's bounce webhook."""
+    email = models.CharField(max_length=254, unique=True)  # stored lower-case
+    reason = models.TextField(blank=True)  # the provider's bounce description
+    provider = models.CharField(max_length=40, blank=True)
+    notification = models.ForeignKey(NotificationLog, null=True, blank=True, on_delete=models.SET_NULL,
+                                     related_name="+")  # the message that bounced
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        db_table = "email_suppressions"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.email
