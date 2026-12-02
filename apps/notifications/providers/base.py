@@ -6,6 +6,7 @@ class SendResult:
     ok: bool
     provider_message_id: str = ""
     error: str = ""
+    provider: str = ""  # set when it differs from the provider's own name (e.g. the backup email service)
 
 
 class Provider:

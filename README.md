@@ -94,6 +94,10 @@ A Super Admin sets the sending account on **Dashboard → Email & SMS settings**
 **Brevo (HTTPS API)** for hosts that block outgoing SMTP (API key `xkeysib-…`, sends over port 443),
 Google Mail / Workspace (App password), any other SMTP server, or Console for development.
 Every email is sent with a **Reply-to** (pre-filled `info@wikischolar.bd`, env `WS_REPLY_TO`).
+A **backup email service** can be saved on the same page: when the main service fails to send (for
+example Google answers `550` or `421`), the email is sent again through the backup at once, the main
+service rests for `WS_EMAIL_FAILOVER_REST_MINUTES` (10) and is then tried again. Verification codes,
+confirmations and change notices always use it; bulk messages only if the backup allows it.
 Bulk messages are **named batches**: search them on Messages, filter recipients by status
 (including *Not delivered*), download recipients as CSV, and filter students by message history
 (received / not sent yet / not delivered). Email delivery reports come from a Brevo webhook
@@ -156,7 +160,7 @@ record which student batch they were sent to.
 DJANGO_DEBUG=1 python manage.py test tests
 ```
 
-337 tests, run against real PostgreSQL (the integrity rules live in the database, so SQLite
+370 tests, run against real PostgreSQL (the integrity rules live in the database, so SQLite
 would not exercise them). They cover: the full register flow over HTTP; WS ID sequencing;
 roll-or-SID, phone, thana-in-district and consent rules; honeypot; OTP typo warning,
 hashing, lockout and rate limits; school resolution (exact / abbreviation / alias / new

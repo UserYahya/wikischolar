@@ -139,6 +139,9 @@ Dashboard → **Email & SMS settings**:
   allow outgoing SMTP, or use the mailbox cPanel gives you (Email Accounts → *Connect Devices* shows
   its SMTP host, port and login) with the *Other SMTP server* option.
   Every email carries the **Reply-to** from Email settings (pre-filled `info@wikischolar.bd`).
+* **Backup email service** (same page): save a second, different service and switch it on. When the
+  main service fails to send (a block such as Google's `550` / `421`, a refused login, a timeout),
+  registration emails are sent through the backup instead.
 * **Delivery reports (Brevo)**: put a long random `NOTIFY_WEBHOOK_TOKEN` in `.env`
   (`python -c "import secrets; print(secrets.token_urlsafe(32))"`), Restart, then in Brevo add a
   transactional-email **webhook**: URL `https://<your-domain>/notifications/webhook/email/?token=<token>`,

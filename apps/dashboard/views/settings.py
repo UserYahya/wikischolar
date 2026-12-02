@@ -10,12 +10,13 @@ from apps.core.permissions import require_perm
 from apps.notifications import services as notify
 from apps.notifications.models import EmailSettings, SmsSettings
 
-from ..forms import EmailSettingsForm, SmsSettingsForm, SystemEmailForm, TestEmailForm, TestSmsForm
+from ..forms import (BackupEmailSettingsForm, EmailSettingsForm, SmsSettingsForm, SystemEmailForm, TestEmailForm,
+                     TestSmsForm)
 
 
-def _row(model):
-    """The single settings row (pk=1), unsaved when nothing has been stored yet."""
-    obj = model.objects.filter(pk=1).first() or model(pk=1)
+def _row(model, pk=1):
+    """The settings row (pk=1; the backup email service is pk=2), unsaved when nothing has been stored yet."""
+    obj = model.objects.filter(pk=pk).first() or model(pk=pk)
     return obj, not obj._state.adding
 
 
@@ -34,20 +35,27 @@ def email_settings(request):
     """Email and SMS delivery credentials (one page; each form posts its own `op`)."""
     op = request.POST.get("op", "") if request.method == "POST" else ""
     email_cfg, email_saved = _row(EmailSettings)
+    backup_cfg, backup_saved = _row(EmailSettings, EmailSettings.BACKUP_PK)
     sms_cfg, sms_saved = _row(SmsSettings)
     email_before = email_cfg.audit_view() if email_saved else None
+    backup_before = backup_cfg.audit_view() if backup_saved else None
     sms_before = sms_cfg.audit_view() if sms_saved else None
 
     default_reply_to = settings.WIKISCHOLAR["REPLY_TO"]
     form = EmailSettingsForm(request.POST if op == "save" else None, instance=email_cfg,
                              initial={} if email_cfg.reply_to else {"reply_to": default_reply_to})
     test_form = TestEmailForm(request.POST if op == "test" else None, initial={"to": request.user.email})
+    backup_form = BackupEmailSettingsForm(request.POST if op == "backup_save" else None, instance=backup_cfg,
+                                          prefix="backup")
+    backup_test_form = TestEmailForm(request.POST if op == "backup_test" else None, prefix="backup_test",
+                                     initial={"to": request.user.email})
     sms_form = SmsSettingsForm(request.POST if op == "sms_save" else None, instance=sms_cfg)
     sms_test_form = TestSmsForm(request.POST if op == "sms_test" else None)
 
     # ---- email ----
     if op == "save" and form.is_valid():
         obj = _save(request, form, email_before, "settings.email_updated", "password")
+        notify.forget_email_failure()  # changed settings: try the main service first again
         messages.success(request, "Email settings saved." + ("" if obj.is_active else
                          " They are not active yet: tick “Use these settings” when the test email works."))
         return redirect("dashboard:email_settings")
@@ -63,6 +71,35 @@ def email_settings(request):
                 messages.success(request, f"Test email sent to {to}. Check the inbox (and the spam folder).")
             else:
                 messages.error(request, f"Sending failed: {result.error}")
+        return redirect("dashboard:email_settings")
+
+    # ---- backup email service (used when the main one fails) ----
+    if op == "backup_save" and backup_form.is_valid():
+        obj = _save(request, backup_form, backup_before, "settings.email_backup_updated", "password")
+        messages.success(request, "Backup email service saved." + (
+            " It will be used whenever the main service fails to send a registration email." if obj.is_active else
+            " It is not switched on yet: send a test through it, then tick “Use this service when the main "
+            "email service fails”."))
+        return redirect(reverse("dashboard:email_settings") + "#backup")
+    if op == "backup_test" and backup_test_form.is_valid():
+        to = backup_test_form.cleaned_data["to"]
+        if not backup_saved:
+            messages.error(request, "Save the backup email service first, then send a test through it.")
+        else:
+            result = notify.send_test_email(backup_cfg, to)
+            audit.record("settings.email_backup_tested", request=request, entity=backup_cfg,
+                         meta={"to": to, "ok": result.ok, "error": result.error})
+            if result.ok:
+                messages.success(request, f"Test email sent to {to} through the backup service. "
+                                          "Check the inbox (and the spam folder).")
+            else:
+                messages.error(request, f"Sending through the backup service failed: {result.error}")
+        return redirect(reverse("dashboard:email_settings") + "#backup")
+    if op == "failover_reset":
+        notify.forget_email_failure()
+        audit.record("settings.email_failover_reset", request=request, entity_type="email_settings",
+                     entity_id=str(EmailSettings.MAIN_PK))
+        messages.success(request, "The main email service will be tried first again from now on.")
         return redirect("dashboard:email_settings")
 
     # ---- SMS ----
@@ -97,6 +134,9 @@ def email_settings(request):
     return render(request, "dashboard/email_settings.html", {
         "form": form, "test_form": test_form, "cfg": email_cfg if email_saved else None,
         "email": notify.email_delivery(), "default_reply_to": default_reply_to,
+        "backup_form": backup_form, "backup_test_form": backup_test_form,
+        "backup_cfg": backup_cfg if backup_saved else None, "failover": notify.email_backup_status(),
+        "rest_minutes": settings.WIKISCHOLAR["EMAIL_FAILOVER_REST_MINUTES"],
         "sms_form": sms_form, "sms_test_form": sms_test_form, "sms_cfg": sms_cfg if sms_saved else None,
         "sms": notify.sms_delivery(),
     })

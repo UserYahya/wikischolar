@@ -195,6 +195,9 @@ WIKISCHOLAR = {
     "META_PIXEL_ID": env("WS_META_PIXEL_ID", ""),
     # Microsoft Clarity project ID: clarity.microsoft.com -> project -> Settings -> Overview.
     "CLARITY_ID": env("WS_CLARITY_ID", ""),
+    # After the main email service fails, emails that may use the backup service go straight to it
+    # for this long before the main service is tried again (0 = always try the main service first).
+    "EMAIL_FAILOVER_REST_MINUTES": int(env("WS_EMAIL_FAILOVER_REST_MINUTES", "10")),
     "OTP_TTL_MINUTES": int(env("WS_OTP_TTL_MINUTES", "10")),
     "OTP_MAX_ATTEMPTS": int(env("WS_OTP_MAX_ATTEMPTS", "5")),
     "OTP_VERIFIED_WINDOW_MINUTES": int(env("WS_OTP_VERIFIED_WINDOW_MINUTES", "60")),
