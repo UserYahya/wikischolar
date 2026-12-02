@@ -28,6 +28,7 @@ erDiagram
     admins ||--o{ email_batches : "created_by"
     admins ||--o{ sms_batches : "created_by"
     admins |o--o{ email_settings : "updated_by"
+    notification_logs |o--o{ email_suppressions : "the message that bounced"
     admins |o--o{ sms_settings : "updated_by"
 
     regions {
@@ -173,8 +174,8 @@ erDiagram
       bool is_customized "false = code default in use"
     }
     email_settings {
-      bigint id PK "always 1"
-      text provider "brevo|brevo_api|gmail|smtp|console"
+      bigint id PK "1 = main service, 2 = backup service"
+      text provider "brevo|brevo_api|postmark|gmail|smtp|console"
       text host
       int port
       text security "starttls|ssl|none"
@@ -184,6 +185,15 @@ erDiagram
       text from_name
       text reply_to "optional"
       bool is_active
+      bool backup_for_bulk "backup row: also retry bulk messages"
+    }
+    email_suppressions {
+      bigint id PK
+      text email UK "lower-case; nothing is sent to it"
+      text reason "provider's hard-bounce description"
+      text provider
+      bigint notification_id FK "nullable"
+      timestamptz created_at
     }
     sms_settings {
       bigint id PK "always 1"
@@ -234,7 +244,8 @@ Redis; its rows are disposable).
 | Notification | `email_batches`, `sms_batches` | One per bulk send, with an admin-chosen `name` (indexed, for search and the Students "Message history" filter); the filter used is stored as JSON. |
 | | `notification_logs` | One row per recipient per attempt (also OTP and confirmation emails, the confirmation SMS, and the change notice an admin can send after editing a student, `kind = 'change'`). `status` queued → sent → delivered, or failed / bounced ("not delivered"); `provider_message_id` is what delivery webhooks match (our Message-ID for SMTP, Brevo's `messageId` for the Brevo API). Queued rows are claimed with `SELECT … FOR UPDATE SKIP LOCKED`, so parallel senders never send one twice. |
 | | `email_templates` | Super Admin wording of system emails, one row per registered key. "Reset to default" sets `is_customized=false` (no delete); changes are audited with before/after text. |
-| | `email_settings`, `sms_settings` | One row each (pk 1): provider credentials entered by a Super Admin. Secrets are Fernet-encrypted and never audited; `is_active` decides whether they override the env settings. |
+| | `email_settings`, `sms_settings` | One row each (pk 1), plus the optional backup email service (`email_settings` pk 2, used when the main service fails to send): provider credentials entered by a Super Admin. Secrets are Fernet-encrypted and never audited; `is_active` decides whether they override the env settings. |
+| | `email_suppressions` | Addresses that hard-bounced (from the Postmark or Brevo webhook). Every later email to one is not sent (log: failed, "hard-bounced"), and the registration form refuses it. Admins remove a row with *Allow again* on Messaging → Bounced emails (audited). |
 
 ## Integrity enforced by the database
 

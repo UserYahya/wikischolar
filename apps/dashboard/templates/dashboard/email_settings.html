@@ -5,8 +5,28 @@
   <h1>Email &amp; SMS settings</h1>
   <p class="lede"><a href="#sms">Jump to SMS</a> · Email: the account that sends OTP codes, registration confirmations and bulk email.
     {% if cfg and cfg.is_active %}<span class="tag ok">Active: {{ cfg.get_provider_display }}</span>
-    {% else %}<span class="tag">Not active: using the server's default email configuration</span>{% endif %}</p>
+    {% else %}<span class="tag">Not active: using the server's default email configuration</span>{% endif %}
+    {% if failover.backup %}<span class="tag ok">Backup: {{ failover.backup.short_name }}</span>
+    {% else %}<a href="#backup" class="tag">No backup service</a>{% endif %}</p>
 </div></header>
+{% if failover.failure %}{% with f=failover.failure %}
+<div class="notice" role="status" id="failoverStatus">
+  {% if f.resting %}
+  <p><strong>The main email service is failing.</strong> Registration emails are going through the backup service
+    ({{ failover.backup.short_name }}) and the main service is tried again at {{ f.until|date:"H:i" }}.</p>
+  <p class="plain">Since {{ f.at|date:"j M Y H:i" }}. Its last answer ({{ f.last_at|date:"H:i" }}): <code>{{ f.error }}</code></p>
+  <form method="post">{% csrf_token %}<input type="hidden" name="op" value="failover_reset">
+    <button class="btn">Try the main service again now</button>
+    <span class="muted">Use this once the block is over; saving the main settings does the same.</span></form>
+  {% elif f.recovered_at %}
+  <p>The main email service failed on {{ f.at|date:"j M Y" }} at {{ f.at|date:"H:i" }} (<code>{{ f.error }}</code>) and
+    has been working again since {{ f.recovered_at|date:"H:i" }}. The backup service covered the gap.</p>
+  {% else %}
+  <p>The main email service failed on {{ f.last_at|date:"j M Y" }} at {{ f.last_at|date:"H:i" }} (<code>{{ f.error }}</code>).
+    It is tried first again; the backup service takes over if it still fails.</p>
+  {% endif %}
+</div>
+{% endwith %}{% endif %}
 {% if not email.delivers %}
 <p class="error-box" role="status"><strong>Emails are not being delivered right now</strong> ({{ email.via }}): they are only printed in the
   server console. Save Brevo or Google Mail credentials below, send a test, then activate them.</p>
@@ -80,6 +100,79 @@
   </form>
 </section>
 
+<h2 id="backup" class="section-head">Backup email service</h2>
+<p class="lede">Used only when the main service above fails to send, for example when Google answers
+  <code>550</code> (sending limit reached) or <code>421</code> (try again later), refuses the login or can't be reached.
+  {% if failover.backup %}<span class="tag ok">On: {{ failover.backup.short_name }}</span>
+  {% else %}<span class="tag">Off</span>{% endif %}</p>
+<ul class="plain hint">
+  <li>The failed email is sent again through the backup straight away, so the registrant still gets the verification code.</li>
+  <li>After a failure the main service rests for {{ rest_minutes }} minute{{ rest_minutes|pluralize }}: registration emails go
+    straight to the backup, then the main service is tried again by itself.</li>
+  <li>Choose a different service or account from the main one (for example Google Mail as the main service and Brevo
+    as the backup), with its own verified From address. Replies go to the main service's Reply-to address.</li>
+</ul>
+
+<form method="post" class="edit-form" id="backupSettings" autocomplete="off" novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="op" value="backup_save">
+  {% if backup_form.errors %}<p class="error-box">Fix the highlighted fields of the backup service.</p>{% endif %}
+  <div class="form-grid">
+    <div class="span2"><label for="{{ backup_form.provider.id_for_label }}">Provider</label>{{ backup_form.provider }}{{ backup_form.provider.errors }}</div>
+
+    <div class="span2 provider-note" data-for="brevo">
+      <p><strong>Brevo:</strong> username is the <em>SMTP login</em> (looks like <code>xxxxxx@smtp-brevo.com</code>), password an
+        <em>SMTP key</em> (Brevo → SMTP &amp; API → SMTP). The From address must be a sender or domain verified in Brevo.</p>
+    </div>
+    <div class="span2 provider-note" data-for="brevo_api">
+      <p><strong>Brevo HTTPS API:</strong> paste an API key (starts with <code>xkeysib-</code>, from Brevo → SMTP &amp; API → API keys)
+        as the password; no username is needed. It works even when the host blocks outgoing SMTP. The From address must
+        be a sender or domain verified in Brevo.</p>
+    </div>
+    <div class="span2 provider-note" data-for="postmark">
+      <p><strong>Postmark:</strong> paste the <em>Server API token</em> (Postmark → your server → API Tokens) as the password;
+        no username is needed. Sends over port 443 with open and link tracking off. The From address must be a confirmed
+        sender signature or verified domain in Postmark.</p>
+    </div>
+    <div class="span2 provider-note" data-for="gmail">
+      <p><strong>Google Mail:</strong> username is the full Gmail / Workspace address, password an <em>App password</em>.
+        Use a different Google account from the main service: a blocked account stays blocked for both.</p>
+    </div>
+
+    <div data-smtp><label for="{{ backup_form.host.id_for_label }}">SMTP host</label>{{ backup_form.host }}{{ backup_form.host.errors }}</div>
+    <div data-smtp><label for="{{ backup_form.port.id_for_label }}">Port</label>{{ backup_form.port }}{{ backup_form.port.errors }}</div>
+    <div data-smtp class="span2"><label for="{{ backup_form.security.id_for_label }}">Encryption</label>{{ backup_form.security }}{{ backup_form.security.errors }}</div>
+
+    <div data-cred data-user><label for="{{ backup_form.username.id_for_label }}">{{ backup_form.username.label }}</label>{{ backup_form.username }}{{ backup_form.username.errors }}</div>
+    <div data-cred><label for="{{ backup_form.password.id_for_label }}">{{ backup_form.password.label }}</label>{{ backup_form.password }}
+      <p class="hint">{% if backup_cfg.has_password %}A password is saved. Leave blank to keep it.{% else %}No password saved yet.{% endif %} Stored encrypted; never shown again.</p>
+      {{ backup_form.password.errors }}</div>
+
+    <div><label for="{{ backup_form.from_email.id_for_label }}">{{ backup_form.from_email.label }}</label>{{ backup_form.from_email }}{{ backup_form.from_email.errors }}</div>
+    <div><label for="{{ backup_form.from_name.id_for_label }}">{{ backup_form.from_name.label }}</label>{{ backup_form.from_name }}{{ backup_form.from_name.errors }}</div>
+    <div class="span2"><label class="inline">{{ backup_form.is_active }} {{ backup_form.is_active.label }}</label>
+      <p class="hint">Save first, send a test through the backup below, then tick this.</p></div>
+    <div class="span2"><label class="inline">{{ backup_form.backup_for_bulk }} {{ backup_form.backup_for_bulk.label }}</label>
+      <p class="hint">Leave this off unless the backup can carry a whole batch. With it off, verification codes,
+        registration confirmations and change notices use the backup, and a bulk message the main service refuses is
+        marked failed (resend it later from the batch page). With it on, a large batch can use up the backup's daily
+        limit, and then registration emails would have no service left.</p></div>
+  </div>
+  <div class="row"><button class="btn primary">Save backup service</button>
+    {% if backup_cfg %}<span class="muted">Last changed {{ backup_cfg.updated_at|date:"j M Y H:i" }}{% if backup_cfg.updated_by %} by {{ backup_cfg.updated_by.full_name }}{% endif %}</span>{% endif %}</div>
+</form>
+
+<section>
+  <h2>Send a test email through the backup</h2>
+  <p class="hint">Uses the saved backup service only, even before it is switched on.</p>
+  <form method="post" class="row">{% csrf_token %}
+    <input type="hidden" name="op" value="backup_test">
+    <label for="{{ backup_test_form.to.id_for_label }}" class="visually-hidden">{{ backup_test_form.to.label }}</label>{{ backup_test_form.to }}
+    <button class="btn" {% if not backup_cfg %}disabled title="Save the backup service first"{% endif %}>Send test through backup</button>
+    {{ backup_test_form.to.errors }}
+  </form>
+</section>
+
 <h2 id="sms" class="section-head">SMS (MiM SMS)</h2>
 <p class="lede">Used for bulk SMS from <em>Messages</em>.
   {% if sms_cfg and sms_cfg.is_active %}<span class="tag ok">Active: {{ sms_cfg.get_provider_display }}</span>
@@ -142,16 +235,24 @@
 {% block scripts %}
 <script>
 (() => {
-  const sel = document.getElementById("id_provider");
-  const sync = () => {
-    const p = sel.value;
-    document.querySelectorAll(".provider-note").forEach((n) => { n.hidden = n.dataset.for !== p; });
-    document.querySelectorAll("[data-smtp]").forEach((n) => { n.hidden = p !== "smtp"; });
-    document.querySelectorAll("[data-cred]").forEach((n) => { n.hidden = p === "console"; });
-    document.querySelectorAll("[data-user]").forEach((n) => { n.hidden = ["console", "brevo_api", "postmark"].includes(p); });
+  // The main service and the backup service each have their own form: show the notes and fields
+  // of the provider chosen in that form only.
+  const bindEmailForm = (formId) => {
+    const form = document.getElementById(formId);
+    const sel = form && form.querySelector('select[name$="provider"]');
+    if (!sel) return;
+    const sync = () => {
+      const p = sel.value;
+      form.querySelectorAll(".provider-note").forEach((n) => { n.hidden = n.dataset.for !== p; });
+      form.querySelectorAll("[data-smtp]").forEach((n) => { n.hidden = p !== "smtp"; });
+      form.querySelectorAll("[data-cred]").forEach((n) => { n.hidden = p === "console"; });
+      form.querySelectorAll("[data-user]").forEach((n) => { n.hidden = ["console", "brevo_api", "postmark"].includes(p); });
+    };
+    sel.addEventListener("change", sync);
+    sync();
   };
-  sel.addEventListener("change", sync);
-  sync();
+  bindEmailForm("emailSettings");
+  bindEmailForm("backupSettings");
   const smsSel = document.getElementById("id_sms-provider");
   const smsSync = () => {
     const p = smsSel.value;

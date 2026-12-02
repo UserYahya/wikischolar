@@ -146,6 +146,33 @@ class EmailSettingsForm(forms.ModelForm):
         return obj
 
 
+class BackupEmailSettingsForm(EmailSettingsForm):
+    """The backup email service (EmailSettings row pk=2), used when the main service fails to send.
+    The same credentials form, without the console provider (it would "send" nothing and hide the
+    failure) and without a Reply-to (the main service's is used)."""
+
+    class Meta(EmailSettingsForm.Meta):
+        fields = ["provider", "username", "from_email", "from_name", "host", "port", "security", "is_active",
+                  "backup_for_bulk"]
+        labels = {**EmailSettingsForm.Meta.labels,
+                  "is_active": "Use this service when the main email service fails",
+                  "backup_for_bulk": "Also use it for bulk messages"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["provider"].choices = [(value, label) for value, label in EmailSettings.Provider.choices
+                                           if value != EmailSettings.Provider.CONSOLE]
+
+    def clean(self):
+        data = super().clean()
+        main = EmailSettings.objects.filter(pk=EmailSettings.MAIN_PK).first()
+        username = (data.get("username") or "").strip().lower()
+        if main and username and data.get("provider") == main.provider and username == main.username.strip().lower():
+            self.add_error("username", "This is the main service's own account, so it would fail at the same time. "
+                                       "Use a different service or account as the backup.")
+        return data
+
+
 class TestEmailForm(forms.Form):
     to = forms.EmailField(label="Send a test email to")
 

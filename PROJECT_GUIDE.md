@@ -303,6 +303,24 @@ Analytics) will plug into the same app.
   **Reply-to** (pre-filled with `info@wikischolar.bd`; every email, including OTP, confirmation and
   bulk, carries it; blank falls back to `WS_REPLY_TO`); MiM SMS credentials. Secrets stored
   encrypted. Test email, test SMS, MiM SMS balance.
+* **Backup email service** (same page, section *Backup email service*): a second saved service
+  (`email_settings` row 2; never the console) that takes over when the main one fails to send.
+  * **When:** any error from the main service: an SMTP refusal such as Google's `550` (sending
+    limit) or `421` (try again later), a refused login, a timeout, or settings that can't be used.
+  * **What happens:** the same email is sent again through the backup at once, from the backup's own
+    From address and with the main service's Reply-to. The log row says `django-mail-backup`.
+  * **Rest:** after a failure the main service rests for `WS_EMAIL_FAILOVER_REST_MINUTES` (10):
+    emails go straight to the backup, then the main service is tried again by itself; one success
+    ends the incident. While resting, the main service is still the last resort if the backup fails.
+    An address the server refuses (`5.1.x`, 501, 553) is retried but does not start a rest.
+  * **Which emails:** verification codes, registration confirmations and change notices always.
+    Bulk messages only when *Also use it for bulk messages* is ticked (off by default, so a blocked
+    batch can't use up the backup's daily limit that registration needs).
+  * **Visibility:** a notice on this page and on the Overview while the main service is failing
+    (its last answer, when it is tried again, *Try the main service again now*); saving the main
+    settings also ends the rest. Each service has its own *Send test* button; tests never fail over.
+  * **Code:** `apps/notifications/providers/email.py` (the retry), `apps/notifications/failover.py`
+    (the rest, kept in the cache; a cache outage means "try the main service first").
 
 ### Roles
 | Role | Can |
@@ -511,6 +529,10 @@ the traps we already hit:
      From domain in Postmark (DKIM + Return-Path DNS records) first; new Postmark accounts need approval
      before they can send to other addresses.
    * **Google Mail**: full address + App password (needs 2-Step Verification); ~500/day (Workspace ~2,000).
+   * **Backup service (recommended):** in the *Backup email service* section save a second, different
+     service (for example Google Mail as the main one and Brevo's API as the backup) → *Send test
+     through backup* → tick *Use this service when the main email service fails*. Registration then
+     keeps working when the main service is blocked.
    * In every case the **From address must be verified** with the provider. *Reply-to* is
      pre-filled with `info@wikischolar.bd`.
    * If a send fails, the batch page shows the provider's exact error (e.g. `535 Authentication
@@ -566,6 +588,7 @@ The app reads real environment variables first, then a `.env` file next to `mana
 | `WS_SCHOOL_AUTO_RESOLVE` / `WS_SCHOOL_DUPLICATE` | `0.8` / `0.5` | trigram thresholds |
 | `WS_INLINE_DISPATCH_MAX` | `300` | bulk batches up to this size are sent from the browser; bigger ones by `send_queued` |
 | `WS_INLINE_DISPATCH_SECONDS` | `20` | seconds of sending per browser request (keeps requests under host timeouts) |
+| `WS_EMAIL_FAILOVER_REST_MINUTES` | `10` | after the main email service fails, emails that may use the backup service go straight to it for this long before the main one is tried again (`0` = always try the main service first) |
 | `LOG_LEVEL` | `INFO` | |
 
 Templates: `.env.example` (Docker), `docs/cpanel.env.example` (cPanel).
@@ -633,7 +656,7 @@ requirements changed), `migrate`, `collectstatic --noinput`, then Restart.
 ```sh
 DJANGO_DEBUG=1 python manage.py test tests
 ```
-337 tests in `tests/`, run against **real PostgreSQL** (the integrity rules live in the
+370 tests in `tests/`, run against **real PostgreSQL** (the integrity rules live in the
 database). They cover the full registration flow, OTP, typo hints, English-only rules, school
 resolution, DB constraints and triggers, permissions on every page, edits and history,
 archive/restore, filters, batches, CSV export, bulk email/SMS, email & SMS settings (with a

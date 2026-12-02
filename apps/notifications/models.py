@@ -115,8 +115,11 @@ class NotificationLog(models.Model):
 
 
 class EmailSettings(models.Model):
-    """Outgoing-email credentials, managed by Super Admins on the dashboard (one row, pk=1).
-    When active, every email (OTP, confirmation, bulk) uses it instead of the EMAIL_* env settings."""
+    """Outgoing-email credentials, managed by Super Admins on the dashboard.
+    Row pk=1 is the main service: when active, every email (OTP, confirmation, bulk) uses it instead
+    of the EMAIL_* env settings. Row pk=2 is the optional backup service: when active, an email the
+    main service fails to send is retried through it (providers/email.py, failover.py)."""
+    MAIN_PK, BACKUP_PK = 1, 2
 
     class Provider(models.TextChoices):
         BREVO = "brevo", "Brevo (SMTP relay)"
@@ -147,6 +150,9 @@ class EmailSettings(models.Model):
     from_name = models.CharField(max_length=100, default="WikiScholar")
     reply_to = models.EmailField(blank=True, default="")  # where replies go; blank = the From address
     is_active = models.BooleanField(default=False)
+    # Backup row only: also retry bulk messages through it. Off by default: a main service blocked in
+    # the middle of a large batch would otherwise use up the backup's daily quota, which registration needs.
+    backup_for_bulk = models.BooleanField(default=False, db_default=False)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
                                    related_name="+")
     updated_at = models.DateTimeField(default=timezone.now)
@@ -156,7 +162,25 @@ class EmailSettings(models.Model):
 
     @classmethod
     def active(cls):
-        return cls.objects.filter(pk=1, is_active=True).first()
+        """The main service, if one is saved and switched on."""
+        return cls.objects.filter(pk=cls.MAIN_PK, is_active=True).first()
+
+    @classmethod
+    def backup(cls):
+        """The backup service, if one is saved, switched on and really sends (never the console)."""
+        return (cls.objects.filter(pk=cls.BACKUP_PK, is_active=True)
+                .exclude(provider=cls.Provider.CONSOLE).first())
+
+    @property
+    def is_backup(self):
+        return self.pk == self.BACKUP_PK
+
+    @property
+    def short_name(self):
+        """The service in a few words, for notices ("…going through the backup service (Brevo (API))")."""
+        P = self.Provider
+        return {P.BREVO: "Brevo (SMTP)", P.BREVO_API: "Brevo (API)", P.POSTMARK: "Postmark", P.GMAIL: "Google Mail",
+                P.CONSOLE: "Console"}.get(self.provider) or self.host or "SMTP server"
 
     @property
     def has_password(self):
@@ -197,9 +221,12 @@ class EmailSettings(models.Model):
     def audit_view(self):
         """What the audit log may record: never the password."""
         host, port, security = self.connection_params()
-        return {"provider": self.provider, "host": host, "port": port, "security": security,
+        view = {"provider": self.provider, "host": host, "port": port, "security": security,
                 "username": self.username, "from_email": self.from_email, "from_name": self.from_name,
                 "reply_to": self.reply_to, "is_active": self.is_active, "password_set": self.has_password}
+        if self.is_backup:
+            view.update(role="backup", backup_for_bulk=self.backup_for_bulk)
+        return view
 
 
 class SmsSettings(models.Model):

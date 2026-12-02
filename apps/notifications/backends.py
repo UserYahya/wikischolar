@@ -61,6 +61,11 @@ class BrevoApiBackend(BaseEmailBackend):
         return sent
 
 
+class RecipientRefused(RuntimeError):
+    """The provider refused this one address (not the service as a whole): e.g. Postmark's
+    "inactive recipient" (ErrorCode 406), an address it stopped sending to after a hard bounce."""
+
+
 class PostmarkApiBackend(BaseEmailBackend):
     """Django email backend that sends through Postmark's HTTPS API (port 443) with a Server API token.
     Open and link tracking are switched off on every message, so links reach the recipient unchanged.
@@ -98,8 +103,9 @@ class PostmarkApiBackend(BaseEmailBackend):
                 body = json.loads(exc.read())
                 detail = f"{body.get('Message', '')} (code {body.get('ErrorCode')})"
             except (ValueError, AttributeError):
-                detail = ""
-            raise RuntimeError(f"Postmark API error {exc.code}: {detail or exc.reason}") from exc
+                body, detail = {}, ""
+            error = RecipientRefused if body.get("ErrorCode") == 406 else RuntimeError
+            raise error(f"Postmark API error {exc.code}: {detail or exc.reason}") from exc
 
     def send_messages(self, email_messages):
         sent = 0

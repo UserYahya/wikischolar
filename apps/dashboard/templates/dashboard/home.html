@@ -7,6 +7,12 @@
   in the server console ({{ email.via }}), so students receive nothing.
   {% if can_set_email %}<a href="{% url 'dashboard:email_settings' %}">Set up Brevo or Google Mail</a>{% else %}Ask a Super Admin to set up email.{% endif %}</p>
 {% endif %}
+{% if failover.failure.resting and can_students %}
+<p class="notice" role="status"><strong>The main email service is failing</strong> ({{ failover.failure.error }}).
+  Registration emails are going through the backup service ({{ failover.backup.short_name }}); the main
+  service is tried again at {{ failover.failure.until|date:"H:i" }}.
+  {% if can_set_email %}<a href="{% url 'dashboard:email_settings' %}">Email &amp; SMS settings</a>{% endif %}</p>
+{% endif %}
 <section class="figures">
   <div><p class="fig">{{ total }}</p><p>registered students</p></div>
   <div><p class="fig">{{ today }}</p><p>registered today</p></div>

@@ -55,6 +55,9 @@ def suppression_for(email):
 
 def _deliver(log, body, subject="", html=None):
     """Email always goes out as text + branded HTML: `html` if given, else the provider builds it from the text.
+    An email the main service fails to send is retried through the backup service when one is switched on
+    (registration emails always; bulk messages only if the backup allows it): providers/email.py.
+
     An address that hard-bounced earlier is not contacted again: the log is marked failed with the reason."""
     if log.channel == Channel.EMAIL and (sup := suppression_for(log.destination)):
         log.status, log.provider = NotificationLog.Status.FAILED, ""
@@ -64,9 +67,11 @@ def _deliver(log, body, subject="", html=None):
         return log
     provider = provider_for(log.channel)
     extra = {"html": html} if html else {}
+    if log.channel == Channel.EMAIL and getattr(provider, "handles_backup", False):
+        extra["purpose"] = "bulk" if log.kind == NotificationLog.Kind.BULK else "transactional"
     result = provider.send(log.destination, body, subject=subject, **extra)
     log.attempts += 1
-    log.provider = provider.name
+    log.provider = getattr(result, "provider", "") or provider.name
     log.provider_message_id = result.provider_message_id
     log.status = NotificationLog.Status.SENT if result.ok else NotificationLog.Status.FAILED
     log.error = result.error
@@ -236,6 +241,21 @@ def email_delivery():
             "via": f"server default ({backend} backend)"}
 
 
+def forget_email_failure():
+    """Try the main email service first again from now on (its settings were fixed, or an admin asked)."""
+    from . import failover
+    failover.clear()
+
+
+def email_backup_status():
+    """For the dashboard: {"backup": the active backup EmailSettings or None, "failure": None or
+    failover.status() (the main service's last failure: resting, error, at, until, recovered_at)}.
+    Failures are only tracked while a backup service is switched on."""
+    from . import failover
+    backup = EmailSettings.backup()
+    return {"backup": backup, "failure": failover.status() if backup else None}
+
+
 def sms_delivery():
     """{"delivers": bool, "via": str} for SMS, like email_delivery()."""
     cfg = SmsSettings.active()
@@ -257,7 +277,8 @@ def send_test_email(email_settings, to):
 
     from .providers.base import SendResult
     from .providers.email import reply_to_address
-    reply_to = reply_to_address(email_settings)
+    # the backup service has no Reply-to of its own: it uses the main service's
+    reply_to = reply_to_address(email_settings, EmailSettings.active() if email_settings.is_backup else None)
     body = ("This is a test message from the WikiScholar dashboard.\n\n"
             "If you can read this, outgoing email is configured correctly.\n"
             f"Replies to this email go to: {reply_to or email_settings.from_email}")
