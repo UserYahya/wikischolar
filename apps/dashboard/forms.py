@@ -1,3 +1,5 @@
+import re
+
 from django import forms
 from django.contrib.auth.password_validation import validate_password
 
@@ -110,10 +112,20 @@ class EmailSettingsForm(forms.ModelForm):
     class Meta:
         model = EmailSettings
         fields = ["provider", "username", "from_email", "from_name", "reply_to", "host", "port", "security",
-                  "is_active"]
+                  "postmark_stream", "is_active"]
         labels = {"username": "Username / SMTP login", "from_email": "From address", "from_name": "From name",
                   "reply_to": "Reply-to address",
-                  "host": "SMTP host", "port": "Port", "is_active": "Use these settings for all outgoing email"}
+                  "host": "SMTP host", "port": "Port", "is_active": "Use these settings for all outgoing email",
+                  "postmark_stream": "Message stream"}
+        help_texts = {"postmark_stream": "Postmark → your server → Message Streams → the stream's ID. "
+                                         "Leave as outbound for the default transactional stream."}
+
+    def clean_postmark_stream(self):
+        stream = (self.cleaned_data.get("postmark_stream") or "").strip() or "outbound"
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", stream):
+            raise forms.ValidationError("Copy the stream ID exactly as Postmark shows it "
+                                        "(lowercase letters, digits and hyphens).")
+        return stream
 
     def clean(self):
         data = super().clean()
@@ -152,8 +164,8 @@ class BackupEmailSettingsForm(EmailSettingsForm):
     failure) and without a Reply-to (the main service's is used)."""
 
     class Meta(EmailSettingsForm.Meta):
-        fields = ["provider", "username", "from_email", "from_name", "host", "port", "security", "is_active",
-                  "backup_for_bulk"]
+        fields = ["provider", "username", "from_email", "from_name", "host", "port", "security", "postmark_stream",
+                  "is_active", "backup_for_bulk"]
         labels = {**EmailSettingsForm.Meta.labels,
                   "is_active": "Use this service when the main email service fails",
                   "backup_for_bulk": "Also use it for bulk messages"}

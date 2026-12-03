@@ -186,6 +186,7 @@ erDiagram
       text reply_to "optional"
       bool is_active
       bool backup_for_bulk "backup row: also retry bulk messages"
+      text postmark_stream "Postmark message stream ID (default outbound)"
     }
     email_suppressions {
       bigint id PK

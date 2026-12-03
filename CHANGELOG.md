@@ -5,6 +5,13 @@ affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md
 
 ## 2026-12-03
 
+### Added
+- **Postmark message stream setting.** The Postmark server uses its own transactional stream
+  (`wikischolar-registration-otp-a`), and Postmark's webhooks report only on their stream. Email & SMS
+  settings now has a **Message stream** field (shown for Postmark, main and backup service) with the
+  stream ID; blank means `outbound`, the server's default stream, so existing settings send as before.
+  Migration `notifications 0012`. 1 new test.
+
 ### Fixed
 - **The registration form survives Facebook's in-app browser restarting.** Students from Facebook ads
   switch to their email app to copy the code; the phone often stops Facebook meanwhile, and on return
