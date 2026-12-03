@@ -1,8 +1,10 @@
 /* WikiScholar registration form.
    All reference data (districts, regions, thanas, schools) is fetched from
    the API; nothing about the district→region mapping lives in this file.
-   Answers are kept as a draft in sessionStorage (this tab only) and each step is a
-   browser history entry, so Back — the form's or the browser's — never loses data.
+   Answers are kept as a draft in localStorage for DRAFT_HOURS, and each step is a browser
+   history entry, so Back, a reload, or the browser restarting (Facebook's in-app browser is
+   often restarted while the student copies the code from their email app) never loses data.
+   A code that was sent but not yet entered comes back too, with the time it has left.
    Every message is shown in English with a smaller Bangla line; the Bangla comes from
    apps/registration/bangla.py (the page embeds it as #bnMessages), looked up by the English text. */
 (() => {
@@ -58,8 +60,9 @@
     "class_roll", "student_id_sid", "section", "phone", "email", "heard_from", "policy_consent", "photo_consent",
     "updates_opt_in"];
   const DRAFT_KEY = "ws_registration_draft_v2";
+  const DRAFT_HOURS = 8;  // as long as the server session (SESSION_COOKIE_AGE)
   const state = { step: 1, verificationId: null, verifiedEmail: null, districts: new Map(), typoConfirmed: false,
-                  done: false, restoring: false };
+                  sentEmail: null, codeExpiresAt: null, done: false, restoring: false };
 
   async function api(url, body) {
     const opts = body === undefined ? {} : {
@@ -88,18 +91,33 @@
     return els[0].value.trim();
   };
 
-  // ---------- draft (survives Back, reload and leaving/returning in this tab) ----------
+  // ---------- draft (survives Back, reload, and the browser being closed and reopened) ----------
+  // localStorage, not sessionStorage: a restarted in-app browser opens a new tab, which has an empty
+  // sessionStorage. No browser asks the user's permission for either.
   function saveDraft() {
     if (state.restoring || state.done) return;
     const data = { step: state.step, verificationId: state.verificationId, verifiedEmail: state.verifiedEmail,
-                   typoConfirmed: state.typoConfirmed, fields: {} };
+                   sentEmail: state.sentEmail, codeExpiresAt: state.codeExpiresAt,
+                   typoConfirmed: state.typoConfirmed, savedAt: Date.now(), fields: {} };
     DRAFT_FIELDS.forEach((n) => { data.fields[n] = val(n); });
-    try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(data)); } catch (_) { /* storage off: no draft */ }
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify(data)); } catch (_) { /* storage off: no draft */ }
   }
   function loadDraft() {
-    try { return JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "null"); } catch (_) { return null; }
+    let draft = null;
+    try {
+      // a draft saved in this tab before the switch to localStorage is still picked up once
+      draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || sessionStorage.getItem(DRAFT_KEY) || "null");
+    } catch (_) { return null; }
+    if (draft && draft.savedAt && Date.now() - draft.savedAt > DRAFT_HOURS * 3600000) {
+      clearDraft();  // too old: the session it belonged to has ended
+      return null;
+    }
+    return draft;
   }
-  function clearDraft() { try { sessionStorage.removeItem(DRAFT_KEY); } catch (_) { /* ignore */ } }
+  function clearDraft() {
+    try { localStorage.removeItem(DRAFT_KEY); } catch (_) { /* ignore */ }
+    try { sessionStorage.removeItem(DRAFT_KEY); } catch (_) { /* ignore */ }
+  }
   function setField(name, v) {
     const els = $$(`[name="${name}"]`);
     if (!els.length || v === undefined || v === null) return;
@@ -500,16 +518,21 @@
       if (tsBox) resetTurnstile();  // the server has used this token
       if (!ok) { setError(data.error === "security_check" ? "turnstile" : "email", data.message || MSG.network); return; }
       state.verificationId = data.verification_id;
-      $("#otpEntry").hidden = false;
-      $("#otpHint").innerHTML = bi("We sent a 6-digit code by email to {email}. Can't find it? Check your Spam or Junk folder.", { email }) +
-        (data.debug_code ? ` <span>[dev mode: ${esc(data.debug_code)}]</span>` : "");
+      state.sentEmail = email;
+      state.codeExpiresAt = Date.now() + data.expires_in_minutes * 60000;
+      showCodeEntry(email, data.debug_code);
       $("#email_otp").value = ""; $("#email_otp").focus();
-      btn.hidden = true;
       startCooldown();
       startExpiry(data.expires_in_minutes);
       saveDraft();
     } catch (_) { setError("email", MSG.network); }
     finally { btn.removeAttribute("aria-busy"); btn.disabled = false; }
+  }
+  function showCodeEntry(email, debugCode) {
+    $("#otpEntry").hidden = false;
+    $("#otpHint").innerHTML = bi("We sent a 6-digit code by email to {email}. Can't find it? Check your Spam or Junk folder.", { email }) +
+      (debugCode ? ` <span>[dev mode: ${esc(debugCode)}]</span>` : "");
+    $("#sendOtp").hidden = true;
   }
   $("#sendOtp").addEventListener("click", sendOtp);
   $("#resendOtp").addEventListener("click", sendOtp);
@@ -665,9 +688,18 @@
       }
     }
     state.typoConfirmed = !!draft.typoConfirmed;
-    if (draft.verificationId && draft.verifiedEmail && draft.verifiedEmail === (f.email || "").toLowerCase()) {
+    const draftEmail = (f.email || "").trim().toLowerCase();
+    if (draft.verificationId && draft.verifiedEmail && draft.verifiedEmail === draftEmail) {
       state.verificationId = draft.verificationId; state.verifiedEmail = draft.verifiedEmail;
       showVerified();
+    } else if (draft.verificationId && draft.sentEmail && draft.sentEmail === draftEmail
+               && draft.codeExpiresAt > Date.now()) {
+      // a code was sent but not entered yet (e.g. the student went to their email app to copy it)
+      state.verificationId = draft.verificationId;
+      state.sentEmail = draft.sentEmail; state.codeExpiresAt = draft.codeExpiresAt;
+      showCodeEntry(draftEmail);
+      startExpiry((draft.codeExpiresAt - Date.now()) / 60000);
+      $("#resendOtp").disabled = false;  // the resend wait may be over; the server rate-limits anyway
     }
     state.restoring = false;
     // Reopen the furthest step that's still valid, never beyond the saved one.

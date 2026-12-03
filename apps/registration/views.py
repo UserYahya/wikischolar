@@ -1,4 +1,5 @@
 import json
+import uuid
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -114,11 +115,26 @@ def send_otp(request):
 def verify_otp(request):
     data = _json(request)
     vid, code = str(data.get("verification_id", "")), str(data.get("code", ""))
-    if vid not in request.session.get(SESSION_KEY, []):
+    try:
+        vid = str(uuid.UUID(vid))
+    except ValueError:
+        return _err("not_found")
+    # The ID is normally in this session (send_otp put it there). A browser that was closed and
+    # reopened may have lost the session cookie (Facebook's in-app browser restarts while the student
+    # copies the code from their email app); the form keeps the ID, so the right code still counts.
+    # The ID is a random UUID only that browser was given, and wrong codes still lock it. Only a code
+    # still waiting to be entered can be taken up this way: an already verified one says "verified"
+    # without checking the code again, so another session must not be able to claim it.
+    known = request.session.get(SESSION_KEY, [])
+    if vid not in known and not services.pending_verification(vid):
         return _err("not_found")
     with transaction.atomic():
         ok, error = services.check_email_code(vid, code)
-    return JsonResponse({"verified": True}) if ok else _err(error)
+    if not ok:
+        return _err(error)
+    if vid not in known:
+        request.session[SESSION_KEY] = (known + [vid])[-5:]
+    return JsonResponse({"verified": True})
 
 
 @require_POST

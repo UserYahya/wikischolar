@@ -82,8 +82,12 @@ Analytics) will plug into the same app.
   "Asia/Dhaka"`), and from 00:00 to 06:00 in Dhaka it is still the day before in UTC. Filter with
   `created_at__date` (Django converts to Dhaka time first). To get a datetime's date or format it,
   use `timezone.localdate(dt)` or `timezone.localtime(dt)`, never `dt.date()` or `dt.strftime(...)`.
-* **No data loss on Back.** Answers are kept as a draft in the browser tab (sessionStorage);
-  the browser/phone Back button moves between steps; finished steps can be clicked to reopen.
+* **No data loss on Back or a browser restart.** Answers are kept as a draft in the browser's
+  localStorage for 8 hours (no permission prompt), so they survive Back, a reload and the browser being
+  closed and reopened, as Facebook's in-app browser often is while the student copies the code from
+  their email app. A code that was sent but not yet entered comes back with the time it has left, and
+  the server accepts it even if the browser lost its session cookie (only for a code still waiting to be
+  entered). The browser/phone Back button moves between steps; finished steps can be clicked to reopen.
   The draft is cleared after a successful registration.
 * **No browser autofill.** The form and every field have `autocomplete="off"`, and the inputs carry
   `data-1p-ignore`, `data-lpignore` and `data-form-type="other"` for password managers. The browser
