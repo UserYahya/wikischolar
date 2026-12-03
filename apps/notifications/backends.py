@@ -71,11 +71,10 @@ class PostmarkApiBackend(BaseEmailBackend):
     Open and link tracking are switched off on every message, so links reach the recipient unchanged.
     https://postmarkapp.com/developer/api/email-api"""
     url = "https://api.postmarkapp.com/email"
-    stream = "outbound"  # Postmark's default transactional message stream
-
-    def __init__(self, api_key="", timeout=20, fail_silently=False, **kwargs):
+    def __init__(self, api_key="", timeout=20, stream="outbound", fail_silently=False, **kwargs):
         super().__init__(fail_silently=fail_silently, **kwargs)
-        self.api_key, self.timeout = api_key, timeout
+        # the message stream ID ("outbound" = the server's default transactional stream)
+        self.api_key, self.timeout, self.stream = api_key, timeout, stream or "outbound"
 
     def _payload(self, msg):
         payload = {"From": msg.from_email, "To": ", ".join(msg.to), "Subject": msg.subject, "TextBody": msg.body,

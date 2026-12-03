@@ -386,6 +386,7 @@ CREATE TABLE public.email_settings (
     updated_by_id bigint,
     reply_to character varying(254) NOT NULL,
     backup_for_bulk boolean DEFAULT false NOT NULL,
+    postmark_stream character varying(100) DEFAULT 'outbound'::character varying NOT NULL,
     CONSTRAINT email_settings_port_check CHECK ((port >= 0))
 );
 

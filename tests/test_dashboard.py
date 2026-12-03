@@ -679,6 +679,35 @@ class EmailSettingsTests(WSTestCase):
         self.assertEqual(NotificationLog.objects.get(kind="otp").provider_message_id,
                          "b7bc2f4a-e38e-4336-af7d-e6c392c2f817")
 
+    def test_postmark_uses_the_saved_message_stream(self):
+        import json
+        from unittest import mock
+        from apps.notifications.models import EmailSettings
+        self.client.force_login(self.super)
+        r = self.client.post("/dashboard/settings/email/", self.form(provider="postmark", password="tok",
+                                                                     postmark_stream="Not valid!"))
+        self.assertIn("stream ID", r.context["form"].errors["postmark_stream"][0])
+        self.client.post("/dashboard/settings/email/", self.form(provider="postmark", password="tok",
+                                                                 postmark_stream=""))
+        self.assertEqual(EmailSettings.objects.get(pk=1).postmark_stream, "outbound")
+        r = self.client.post("/dashboard/settings/email/", self.form(
+            provider="postmark", password="tok", postmark_stream=" wikischolar-registration-otp-a "))
+        self.assertEqual(r.status_code, 302)
+        streams = []
+
+        class Resp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return b'{"ErrorCode": 0, "MessageID": "m1"}'
+
+        def fake_urlopen(req, timeout):
+            streams.append(json.loads(req.data)["MessageStream"])
+            return Resp()
+
+        with mock.patch("apps.notifications.backends.urllib.request.urlopen", fake_urlopen):
+            self.client.post("/dashboard/settings/email/", {"op": "test", "to": "me@example.org"})
+        self.assertEqual(streams, ["wikischolar-registration-otp-a"])
+
     def test_postmark_rejects_a_brevo_key_and_shows_api_errors(self):
         import io
         import urllib.error

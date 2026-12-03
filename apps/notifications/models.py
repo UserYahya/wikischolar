@@ -153,6 +153,8 @@ class EmailSettings(models.Model):
     # Backup row only: also retry bulk messages through it. Off by default: a main service blocked in
     # the middle of a large batch would otherwise use up the backup's daily quota, which registration needs.
     backup_for_bulk = models.BooleanField(default=False, db_default=False)
+    # Postmark only: the message stream ID the emails go to (its webhooks report on that stream)
+    postmark_stream = models.CharField(max_length=100, blank=True, default="outbound", db_default="outbound")
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
                                    related_name="+")
     updated_at = models.DateTimeField(default=timezone.now)
@@ -211,7 +213,8 @@ class EmailSettings(models.Model):
                                   api_key=decrypt(self.password_encrypted), timeout=20)
         if self.provider == self.Provider.POSTMARK:
             return get_connection("apps.notifications.backends.PostmarkApiBackend",
-                                  api_key=decrypt(self.password_encrypted), timeout=20)
+                                  api_key=decrypt(self.password_encrypted), timeout=20,
+                                  stream=self.postmark_stream or "outbound")
         host, port, security = self.connection_params()
         return get_connection(
             "django.core.mail.backends.smtp.EmailBackend", host=host, port=port,
@@ -224,6 +227,8 @@ class EmailSettings(models.Model):
         view = {"provider": self.provider, "host": host, "port": port, "security": security,
                 "username": self.username, "from_email": self.from_email, "from_name": self.from_name,
                 "reply_to": self.reply_to, "is_active": self.is_active, "password_set": self.has_password}
+        if self.provider == self.Provider.POSTMARK:
+            view["postmark_stream"] = self.postmark_stream
         if self.is_backup:
             view.update(role="backup", backup_for_bulk=self.backup_for_bulk)
         return view
