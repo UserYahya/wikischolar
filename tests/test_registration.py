@@ -69,6 +69,39 @@ class RegistrationFlowTests(WSTestCase):
         r = self.post_json("/api/registration/submit/", self.payload(vid, email="someone@gmail.com"))
         self.assertEqual(r.json()["error"], "email_not_verified")
 
+    def test_code_counts_after_the_browser_lost_its_session(self):
+        """Facebook's in-app browser can restart while the student copies the code from their email
+        app; the form keeps the ID, so the right code still verifies in a new session."""
+        self.client.get("/")
+        vid = self.post_json("/api/registration/email/send-otp/", {"email": "rahim@gmail.com"}).json()["verification_id"]
+        code = re.search(r"\b(\d{6})\b", mail.outbox[-1].body).group(1)
+        fresh = self.client_class()
+        fresh.get("/")
+        wrong = f"{(int(code) + 1) % 1_000_000:06d}"
+        r = self.post_json("/api/registration/email/verify-otp/", {"verification_id": vid, "code": wrong}, fresh)
+        self.assertEqual(r.json()["error"], "wrong_code")
+        self.assertEqual(EmailVerification.objects.get(pk=vid).attempts, 1)
+        r = self.post_json("/api/registration/email/verify-otp/", {"verification_id": vid, "code": code}, fresh)
+        self.assertEqual(r.json(), {"verified": True})
+        self.client = fresh
+        r = self.post_json("/api/registration/submit/", self.payload(vid))
+        self.assertEqual(r.status_code, 201, r.content)
+
+    def test_verified_code_cannot_be_claimed_by_another_session(self):
+        vid = self.verify_email()
+        other = self.client_class()
+        other.get("/")
+        r = self.post_json("/api/registration/email/verify-otp/", {"verification_id": vid, "code": "000000"}, other)
+        self.assertEqual(r.json()["error"], "not_found")
+        r = self.post_json("/api/registration/submit/", self.payload(vid), other)
+        self.assertEqual(r.json()["error"], "email_not_verified")
+
+    def test_verify_with_unknown_or_bad_id(self):
+        self.client.get("/")
+        for vid in ("not-a-uuid", "6f1c2d1e-0000-4000-8000-000000000000"):
+            r = self.post_json("/api/registration/email/verify-otp/", {"verification_id": vid, "code": "123456"})
+            self.assertEqual(r.json()["error"], "not_found")
+
     def test_consent_required(self):
         vid = self.verify_email()
         r = self.post_json("/api/registration/submit/", self.payload(vid, policy_consent=False))

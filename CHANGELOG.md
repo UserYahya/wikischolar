@@ -3,6 +3,21 @@
 What changed, newest first. Every improvement adds an entry here and updates the documents it
 affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md)).
 
+## 2026-12-03
+
+### Fixed
+- **The registration form survives Facebook's in-app browser restarting.** Students from Facebook ads
+  switch to their email app to copy the code; the phone often stops Facebook meanwhile, and on return
+  it opens the page as a new tab, which found no draft (it was kept in sessionStorage, one tab only), so
+  the form was empty.
+  - The draft is now kept in localStorage for 8 hours (as long as the session) and cleared after a
+    successful registration. A draft saved the old way is still picked up once. No browser shows a
+    permission prompt for this.
+  - A code that was sent but not yet entered comes back: the code box reopens with the time left.
+  - `verify-otp` accepts the right code even when the browser lost its session cookie, then adds the
+    code to the new session. Only a code still waiting to be entered can be taken up this way, and wrong
+    codes still count towards the lock. 3 new tests.
+
 ## 2026-12-02
 
 ### Added

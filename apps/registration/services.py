@@ -76,6 +76,11 @@ def check_email_code(verification_id, code):
     return False, "locked" if ev.status == EmailVerification.Status.LOCKED else "wrong_code"
 
 
+def pending_verification(verification_id):
+    """True when this code was sent and is still waiting to be entered."""
+    return EmailVerification.objects.filter(pk=verification_id, status=EmailVerification.Status.PENDING).exists()
+
+
 def usable_verification(verification_id, email):
     window = timezone.now() - timedelta(minutes=CFG["OTP_VERIFIED_WINDOW_MINUTES"])
     return (EmailVerification.objects.select_for_update()
