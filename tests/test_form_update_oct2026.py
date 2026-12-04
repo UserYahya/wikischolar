@@ -120,7 +120,7 @@ class HtmlEmailTests(WSTestCase):
     def html_of(self, message):
         return next(c for c, mime in message.alternatives if mime == "text/html")
 
-    def test_otp_email_has_html_with_code_box_and_logo(self):
+    def test_otp_email_has_code_box_context_line_and_no_url(self):
         self.verify_email()
         # verify_email cleared the outbox before sending, so the OTP is the only message
         msg = mail.outbox[0]
@@ -128,18 +128,31 @@ class HtmlEmailTests(WSTestCase):
         html = self.html_of(msg)
         self.assertIn(code, html)
         self.assertIn("letter-spacing:8px", html)  # the code box
-        self.assertIn("https://registration.wikischolar.bd/static/img/wikischolar-logo-en.png", html)
         self.assertIn("A Wikimedia Bangladesh programme", html)
-        self.assertNotIn("<a ", html)  # no links at all in the code email
-        self.assertNotIn("href", html)
+        self.assertEqual(msg.subject, f"Your WikiScholar verification code is {code}")
+        # what the code is for, and for which address (in both parts)
+        line = f"Use this code to complete your WikiScholar registration for {msg.to[0]}."
+        self.assertIn(line, msg.body)
+        self.assertIn(line, html)
+        # no links, no logo image, no web address anywhere
+        for part in (html, msg.body, msg.subject):
+            self.assertNotIn("http", part)
+            self.assertNotIn("www.", part)
+        self.assertNotIn("<a ", html)
+        self.assertNotIn("<img", html)
+        self.assertIn("Wiki<span", html)  # the text wordmark instead of the logo
 
-    def test_otp_email_keeps_typed_addresses_as_plain_text(self):
+    def test_otp_email_leaves_out_web_addresses_saved_before_the_rule(self):
         from apps.notifications import services as notify
         from apps.notifications.models import EmailTemplate
         EmailTemplate.objects.create(key="registration.otp", subject="Code",
                                      body="Code: {code}\nSee https://wikischolar.bd/x or mail info@wikischolar.bd")
-        html = notify.render_system_email_html("registration.otp", {"code": "123456", "minutes": "10"})
-        self.assertIn("https://wikischolar.bd/x", html)
+        values = {"code": "123456", "minutes": "10", "email": "a@gmail.com"}
+        html = notify.render_system_email_html("registration.otp", values)
+        _, text = notify.render_system_email("registration.otp", values)
+        for part in (html, text):
+            self.assertNotIn("wikischolar.bd/x", part)
+            self.assertIn("info@wikischolar.bd", part)  # an email address is not a web address; kept as plain text
         self.assertNotIn("<a ", html)
         # other emails keep their links
         conf = notify.render_system_email_html("registration.confirmation", {"wikischolar_id": "WS-2027-000001"})

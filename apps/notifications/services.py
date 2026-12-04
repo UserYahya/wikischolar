@@ -96,7 +96,9 @@ class SystemEmail:
     sample: dict = field(default_factory=dict)  # example values for the preview and test email
     # values -> {placeholder: HTML} for placeholders shown richly in the HTML email (a code box, a table…)
     html_values: Optional[Callable[[dict], dict]] = None
-    # False: the HTML part has no links at all (Brevo rewrites links to tracking URLs, which can hurt delivery)
+    # False: no links and no web address at all, in the text or the HTML (no logo image either): Gmail
+    # blocked verification codes as "suspicious ... links". Wording with a web address can't be saved, and
+    # one saved before this rule is left out when sending.
     links: bool = True
 
 
@@ -132,6 +134,10 @@ def template_problems(email, subject, body):
         problems.append("Unknown placeholder" + ("s " if len(unknown) > 1 else " ")
                         + ", ".join("{" + u + "}" for u in unknown)
                         + ". Available: " + ", ".join("{" + p + "}" for p in email.placeholders) + ".")
+    urls = html_email.find_urls(f"{subject}\n{body}") if not email.links else []
+    if urls:
+        problems.append("This email can't contain web addresses (Gmail blocks code emails with links). Remove: "
+                        + ", ".join(urls) + ".")
     for name in email.required:
         if name not in used:
             problems.append(f"The email must contain {{{name}}}: {email.placeholders[name]}.")
@@ -147,15 +153,23 @@ def system_email_text(key):
     return email.subject, email.body, row
 
 
-def render_system_email(key, values):
+def _sending_text(key):
+    """(subject, body) as sent: the saved wording, without web addresses for an email that allows none."""
     subject, body, _ = system_email_text(key)
+    if not get_system_email(key).links:
+        subject, body = html_email.strip_urls(subject), html_email.strip_urls(body)
+    return subject, body
+
+
+def render_system_email(key, values):
+    subject, body = _sending_text(key)
     return " ".join(fill(subject, values).split()), fill(body, values)
 
 
 def render_system_email_html(key, values, base_url=None):
     """The HTML part of a system email: the saved wording in the WikiScholar layout."""
     email = get_system_email(key)
-    subject, body, _ = system_email_text(key)
+    subject, body = _sending_text(key)
     text, fragments = html_email.fill_html(body, values, email.html_values(values) if email.html_values else None,
                                            links=email.links)
     return html_email.render_html(text, subject=" ".join(fill(subject, values).split()), fragments=fragments,

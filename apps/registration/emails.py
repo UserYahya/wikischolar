@@ -14,6 +14,10 @@ CHANGED = "registration.changed"
 EXAM_EMAIL_LINE = ("Please check this email address regularly: exam announcements and other WikiScholar updates "
                    "will be sent here.")
 
+# One line saying what the code is for, so the code email doesn't read as a bare number to spam filters.
+# (Migration 0012 adds it to a customised code email saved before it existed.)
+OTP_CONTEXT_LINE = "Use this code to complete your WikiScholar registration for {email}."
+
 _STUDENT_PLACEHOLDERS = {
     "student_name": "student's full name",
     "wikischolar_id": "the new WikiScholar ID, e.g. WS-2027-000001",
@@ -112,15 +116,16 @@ def register():
         key=OTP,
         label="Email verification code (OTP)",
         description="Sent when someone clicks “Send verification code” on the registration form.",
-        subject="Your WikiScholar verification code",
-        body=("Your WikiScholar verification code is:\n\n"
+        subject="Your WikiScholar verification code is {code}",
+        body=(f"{OTP_CONTEXT_LINE}\n\n"
               "{code}\n\n"
               "It expires in {minutes} minutes. If you didn't request it, you can ignore this email.\n"),
-        placeholders={"code": "the 6-digit verification code", "minutes": "how many minutes the code is valid"},
+        placeholders={"code": "the 6-digit verification code", "minutes": "how many minutes the code is valid",
+                      "email": "the email address the code was sent to"},
         required=("code",),
-        sample={"code": "123456", "minutes": str(settings.WIKISCHOLAR["OTP_TTL_MINUTES"])},
+        sample={"code": "123456", "minutes": str(settings.WIKISCHOLAR["OTP_TTL_MINUTES"]), "email": "rahim@gmail.com"},
         html_values=_otp_html,
-        links=False,  # no links at all, to keep the code email as deliverable as possible
+        links=False,  # no links or web addresses at all, to keep the code email as deliverable as possible
     ))
     notify.register_system_email(notify.SystemEmail(
         key=CONFIRMATION,

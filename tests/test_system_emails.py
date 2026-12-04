@@ -91,7 +91,7 @@ class SystemEmailTests(WSTestCase):
         r = self.client.get(self.url)
         self.assertEqual([c["email"].key for c in r.context["cards"]],
                          [OTP_FIELDS, CONF_FIELDS, "registration.changed"])
-        self.assertContains(r, "Your WikiScholar verification code is:")  # preview with sample data
+        self.assertContains(r, "Use this code to complete your WikiScholar registration for rahim@gmail.com.")  # preview
         self.assertContains(r, "123456")
         self.assertContains(r, 'class="email-preview"')
         self.assertContains(r, "WikiScholar registration complete: WS-2027-000123")
@@ -111,7 +111,7 @@ class SystemEmailTests(WSTestCase):
         self.assertIn("(valid 10 min)", msg.body)
         self.assertIn("আপনার কোড", msg.body)  # the wording itself may be in any language
         log = AuditLog.objects.get(action="settings.system_email_updated")
-        self.assertEqual(log.before["subject"], "Your WikiScholar verification code")
+        self.assertEqual(log.before["subject"], "Your WikiScholar verification code is {code}")
         self.assertEqual(log.after["subject"], "Code: {code}")
 
     def test_otp_without_code_or_with_unknown_placeholder_is_refused(self):
@@ -122,6 +122,27 @@ class SystemEmailTests(WSTestCase):
         r = self.save(OTP_FIELDS, "Your code", "Code {code}, valid {minuts} minutes")
         self.assertIn("Unknown placeholder {minuts}", str(r.context["cards"][0]["form"].errors))
         self.assertFalse(EmailTemplate.objects.exists())
+
+    def test_otp_with_a_web_address_is_refused(self):
+        self.client.force_login(self.super)
+        for body in ("Code {code}. Help: https://wikischolar.bd/help", "Code {code}, see www.wikischolar.bd",
+                     "Code {code}, see wikischolar.bd/faq"):
+            r = self.save(OTP_FIELDS, "Your code", body)
+            self.assertEqual(r.status_code, 200)
+            self.assertIn("contain web addresses", str(r.context["cards"][0]["form"].errors))
+        r = self.save(OTP_FIELDS, "Your code", "Code {code} for {email}. Questions: info@wikischolar.bd")
+        self.assertEqual(r.status_code, 302)  # an email address is fine
+        # other emails may still have web addresses
+        r = self.save(CONF_FIELDS, "Done {wikischolar_id}", "ID {wikischolar_id}. More: https://wikischolar.bd/x")
+        self.assertEqual(r.status_code, 302)
+
+    def test_saved_otp_wording_gets_the_context_line(self):
+        from importlib import import_module
+        m = import_module("apps.registration.migrations.0012_otp_context_line_in_saved_email")
+        line = "Use this code to complete your WikiScholar registration for {email}."
+        self.assertEqual(m.add_line("Your WikiScholar verification code is:\n\n{code}\n"), f"{line}\n\n{{code}}\n")
+        self.assertEqual(m.add_line("Hello!\n\n{code}\n"), f"{line}\n\nHello!\n\n{{code}}\n")
+        self.assertEqual(m.add_line("Code for {email}: {code}"), "Code for {email}: {code}")
 
     def test_custom_confirmation_email_is_used(self):
         self.client.force_login(self.super)
@@ -150,7 +171,9 @@ class SystemEmailTests(WSTestCase):
         self.client.get("/")
         mail.outbox.clear()
         self.post_json("/api/registration/email/send-otp/", {"email": "rahim@gmail.com"})
-        self.assertEqual(mail.outbox[-1].subject, "Your WikiScholar verification code")
+        msg = mail.outbox[-1]
+        code = re.search(r"\b(\d{6})\b", msg.body).group(1)
+        self.assertEqual(msg.subject, f"Your WikiScholar verification code is {code}")
 
     def test_send_test_uses_sample_data(self):
         self.client.force_login(self.super)
