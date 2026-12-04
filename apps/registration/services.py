@@ -9,11 +9,12 @@ from typing import NamedTuple
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.core import audit, ids
 from apps.notifications import services as notify
-from apps.notifications.models import NotificationLog
+from apps.notifications.models import Channel, NotificationLog
 from apps.reference import services as reference
 
 from . import emails
@@ -150,9 +151,105 @@ def summary(student):
     }
 
 
-def send_confirmation(student):
-    notify.send_system_email(emails.CONFIRMATION, NotificationLog.Kind.CONFIRMATION, student.email,
-                             emails.confirmation_values(summary(student)), student=student)
+def send_confirmation(student, resend_of=None):
+    return notify.send_system_email(emails.CONFIRMATION, NotificationLog.Kind.CONFIRMATION, student.email,
+                                    emails.confirmation_values(summary(student)), student=student,
+                                    resend_of=resend_of)
+
+
+# ---- Confirmation emails that didn't arrive ----------------------------------- #
+# A confirmation email that wasn't delivered (rejected when sending, or reported later as a temporary
+# bounce or a block by the receiving server, e.g. Gmail) is sent again after each of these waits,
+# counted from the last failure: 4 retries over about a day and a half. A hard bounce (the address
+# doesn't exist) is never retried: an admin fixes the address, then sends it again from the dashboard.
+CONFIRMATION_RETRY_WAITS = (timedelta(minutes=30), timedelta(hours=2), timedelta(hours=8), timedelta(hours=24))
+_CONFIRMATIONS = dict(channel=Channel.EMAIL, kind=NotificationLog.Kind.CONFIRMATION)
+_RETRY_WINDOW = timedelta(days=3)  # failures older than this are past every wait
+
+
+class ConfirmationIncident(NamedTuple):
+    """One confirmation email that didn't arrive, with every try since (first, ..., latest)."""
+    tries: list          # NotificationLog rows, oldest first
+    state: str           # "retrying", "sent_on_retry", "gave_up", "hard_bounce", "archived"
+    next_try_at: object  # when the next automatic try is due ("retrying" only), else None
+
+    @property
+    def first(self):
+        return self.tries[0]
+
+    @property
+    def latest(self):
+        return self.tries[-1]
+
+    @property
+    def student(self):
+        return self.first.student
+
+    @property
+    def last_error(self):
+        return next((t.error for t in reversed(self.tries) if t.error), "")
+
+
+def _incident_state(tries, now):
+    latest, student = tries[-1], tries[0].student
+    if student is None or student.is_deleted:
+        return "archived", None
+    if latest.status in (NotificationLog.Status.SENT, NotificationLog.Status.DELIVERED, NotificationLog.Status.QUEUED):
+        return "sent_on_retry", None
+    if latest.status == NotificationLog.Status.BOUNCED or notify.suppression_for(student.email):
+        return "hard_bounce", None
+    if len(tries) > len(CONFIRMATION_RETRY_WAITS):
+        return "gave_up", None
+    return "retrying", (latest.status_updated_at or latest.created_at) + CONFIRMATION_RETRY_WAITS[len(tries) - 1]
+
+
+def confirmation_incidents(since, now=None):
+    """Confirmation emails first sent since `since` that weren't delivered, newest first, each with its retries."""
+    now = now or timezone.now()
+    # Only failures and their retries: the thousands that went out fine aren't read.
+    logs = list(NotificationLog.objects.filter(**_CONFIRMATIONS, created_at__gte=since)
+                .filter(Q(status__in=NotificationLog.NOT_DELIVERED) | Q(resend_of__isnull=False) | Q(resends__isnull=False))
+                .distinct().select_related("student").order_by("created_at"))
+    by_parent = {l.resend_of_id: l for l in logs if l.resend_of_id}
+    incidents = []
+    for log in logs:
+        if log.resend_of_id or not (log.status in NotificationLog.NOT_DELIVERED or log.pk in by_parent):
+            continue
+        tries = [log]
+        while tries[-1].pk in by_parent:
+            tries.append(by_parent[tries[-1].pk])
+        state, next_at = _incident_state(tries, now)
+        incidents.append(ConfirmationIncident(tries, state, next_at))
+    incidents.sort(key=lambda i: i.first.created_at, reverse=True)
+    return incidents
+
+
+def resend_confirmation(log, *, request=None):
+    """Send the confirmation again as a retry of `log`, to the student's current address (an admin may
+    have fixed it). None if there is nothing to do: `log` was already retried, the student is archived,
+    or the address hard-bounced."""
+    with transaction.atomic():
+        log = NotificationLog.objects.select_for_update().filter(pk=log.pk, **_CONFIRMATIONS).first()
+        if log is None or log.resends.exists():
+            return None
+        student = Student.objects.filter(pk=log.student_id).first()  # archived students are left out
+        if student is None or notify.suppression_for(student.email):
+            return None
+        new = send_confirmation(student, resend_of=log)
+    if request is not None:
+        audit.record("messages.confirmation_resent", request=request, entity=student,
+                     meta={"to": new.destination, "status": new.status, "retry_of": log.pk})
+    return new
+
+
+def retry_confirmations(now):
+    """Send again every confirmation email whose wait is over (run by send_queued every minute)."""
+    sent = 0
+    for incident in confirmation_incidents(now - _RETRY_WINDOW, now):
+        if incident.state == "retrying" and incident.next_try_at <= now:
+            if resend_confirmation(incident.latest) is not None:
+                sent += 1
+    return sent
 
 
 # One SMS segment: 160 characters, plain (GSM) letters only. A single non-GSM character (Bangla,

@@ -153,7 +153,7 @@ record which student batch they were sent to.
 | `create_super_admin --email --name [--password]` | Bootstrap the first Super Admin; everyone else is created from the dashboard. |
 | `check_host` | Pre-flight on a new server: Python, PostgreSQL 13+, `pg_trgm`, settings, migrations, cache. |
 | `find_non_english` | List stored names, school names, rolls or SIDs that aren't English (entered before the English-only rule). |
-| `send_queued` | Send queued messages of large batches. Run from **one** worker/cron (see compose `worker`). |
+| `send_queued` | Send queued messages of large batches, and retry undelivered confirmation emails. Run from **one** worker/cron (see compose `worker`). |
 
 ## Tests
 

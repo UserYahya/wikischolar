@@ -1,0 +1,36 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Undelivered confirmations{% endblock %}
+{% block content %}
+<header class="page-head"><h1>Undelivered confirmations <span class="count">{{ total }}</span></h1></header>
+<p class="lede">Registration confirmation emails from the last {{ days }} days that didn't arrive: the email service rejected them, or the
+  receiving server sent them back for now (a full mailbox, or Gmail and other providers blocking them as suspicious). Each one is
+  sent again automatically after {{ waits }}, to the student's current address. An address that doesn't exist (a hard bounce) is never retried: fix the student's email,
+  then send it again here.</p>
+<nav class="toolbar" aria-label="Filter by status">
+  <a class="link" href="?"{% if not state %} aria-current="true"{% endif %}>All ({{ total }})</a>
+  {% for k, label, n in states %}<a class="link" href="?state={{ k }}"{% if state == k %} aria-current="true"{% endif %}>{{ label }} ({{ n }})</a>{% endfor %}
+</nav>
+{% if page.object_list %}
+<div class="scroll"><table class="data">
+  <thead><tr><th>First failed</th><th>Student</th><th>Email</th><th>Reason</th><th class="num">Tries</th><th>Status</th><th></th></tr></thead>
+  <tbody>{% for i in page.object_list %}<tr>
+    <td class="nowrap">{{ i.first.created_at|date:"d/m/Y H:i" }}</td>
+    <td>{% if i.student %}<a class="wsid" href="{% url 'dashboard:student' i.student.wikischolar_id %}">{{ i.student.wikischolar_id }}</a><br><small>{{ i.student.student_name }}</small>{% else %}{{ i.first.wikischolar_id|default:"—" }}{% endif %}</td>
+    <td>{{ i.latest.destination }}{% if i.student and i.student.email != i.latest.destination %}<br><small class="muted">now {{ i.student.email }}</small>{% endif %}</td>
+    <td><small>{{ i.last_error|default:"—"|truncatechars:220 }}</small>
+      <details><summary><small>Every try</small></summary><ol class="tries">{% for t in i.tries %}
+        <li><small>{{ t.created_at|date:"d/m H:i" }} · {{ t.get_status_display }} · {{ t.destination }}{% if t.error %} · {{ t.error|truncatechars:160 }}{% endif %}</small></li>{% endfor %}</ol></details></td>
+    <td class="num">{{ i.tries|length }}</td>
+    <td>{% if i.state == "retrying" %}Will try again {{ i.next_try_at|date:"d/m H:i" }}
+      {% elif i.state == "sent_on_retry" %}Sent again {{ i.latest.created_at|date:"d/m H:i" }}{% if i.latest.status == "delivered" %} · delivered{% endif %}
+      {% elif i.state == "gave_up" %}Gave up after {{ i.tries|length }} tries
+      {% elif i.state == "hard_bounce" %}Address doesn't exist{% if can_edit and i.student and not i.student.is_deleted %}: <a class="link" href="{% url 'dashboard:student_edit' i.student.wikischolar_id %}">fix the email</a>{% endif %}
+      {% else %}Student archived{% endif %}</td>
+    <td class="nowrap">{% if can_send and i.state == "retrying" or can_send and i.state == "gave_up" %}<form method="post" action="{% url 'dashboard:undelivered_confirmation_resend' i.latest.pk %}{% if qstring %}?{{ qstring }}{% endif %}">{% csrf_token %}<button class="btn small">Resend now</button></form>{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+{% include "dashboard/_pagination.html" %}
+<p class="hint">“Sent again” means the email service accepted the new try; if that one is also sent back, it shows here again with the
+  next try. Hard bounces are listed on <a href="{% url 'dashboard:bounced_emails' %}">Bounced emails</a>.</p>
+{% else %}<p class="empty">{% if state %}None with this status. <a href="?">Show all</a>{% else %}Every confirmation email of the last {{ days }} days was accepted for delivery.{% endif %}</p>{% endif %}
+{% endblock %}

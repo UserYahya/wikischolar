@@ -5,6 +5,23 @@ affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md
 
 ## 2026-12-04
 
+### Added
+- **Confirmation emails that didn't arrive are logged and sent again.** Some students never got their
+  registration confirmation because the receiving server bounced it for now (a full mailbox) or blocked
+  it (Gmail: "suspicious due to the nature of the content"). Postmark reported these, but only hard
+  bounces were recorded, so the confirmation still showed as "sent".
+  - Postmark's temporary failures and blocks (SoftBounce, Blocked, SpamNotification, DMARCPolicy,
+    SMTPApiError, Unknown) now mark the message **failed**, with the type and reason. The address is not
+    suppressed. Transient (Postmark still trying) is still ignored, and a late failure report never undoes
+    a delivery or a hard bounce.
+  - A failed confirmation is sent again automatically, to the student's current address, 30 minutes,
+    2 hours, 8 hours and 24 hours after each failure, then given up. Hard-bounced addresses and archived
+    students are skipped. Each retry is its own message log, linked to the one before (`resend_of`). The
+    retries run in `send_queued`, so the worker or the existing cron job runs them: no new job.
+  - New page **Messaging → Undelivered confirmations**: every such incident of the last 30 days with
+    each try, the reason, and how it ended, filterable by status. Admins who can send messages have
+    **Resend now** (audit `messages.confirmation_resent`). 11 new tests.
+
 ### Changed
 - **The verification code email carries no URL at all, and says what the code is for.** Gmail kept
   rejecting code emails sent through Postmark as "suspicious due to the nature of the content and/or

@@ -549,10 +549,22 @@ the traps we already hit:
      delivered or bounced.
    * **Delivery reports (Postmark)**: same URL, added under the server's **Webhooks** with *Delivery* and
      *Bounce* ticked. Hard bounces (HardBounce, BadEmailAddress, DnsError, ManuallyDeactivated) mark the
-     message bounced; temporary ones are ignored because Postmark retries them.
+     message bounced. Temporary failures and blocks (SoftBounce, Blocked, SpamNotification, DMARCPolicy,
+     SMTPApiError, Unknown: a full mailbox, or Gmail rejecting it as suspicious) mark it failed with the type
+     and reason, and don't suppress the address. Transient is ignored (Postmark is still trying). A late
+     failure report never undoes a delivery or a hard bounce.
    * **Bounced emails**: every hard bounce reported by either webhook puts the address on the suppression list
      (Messaging → *Bounced emails*). Nothing more is sent to it (the log says why), and the registration form
      asks for a different address. Admins can *Allow again* once the address is fixed.
+   * **Undelivered confirmations** (Messaging → *Undelivered confirmations*): a registration confirmation
+     email that failed (rejected when sending, or a temporary failure or block reported later) is sent again
+     automatically, to the student's current address, 30 minutes, 2 hours, 8 hours and 24 hours after each
+     failure (`CONFIRMATION_RETRY_WAITS` in `apps/registration/services.py`), then given up. Each retry is a
+     new message log linked to the one before (`resend_of`). The page lists every such incident of the last
+     30 days with each try, its reason and outcome (will try again, sent again, gave up, address doesn't
+     exist, student archived), and admins who can send messages have *Resend now* (audit:
+     `messages.confirmation_resent`). Hard bounces are never retried: fix the student's email, then resend.
+     The retries run in `send_queued` (the worker, or the once-a-minute cron job), so no new job is needed.
 3. For MiM SMS: whitelist the server's public IP and domain in sms.mimsms.com → Utility →
    Developer, save the API username, key and Sender ID, send a test SMS, activate.
 4. Create accounts for teammates under **Admins** (don't share logins).
@@ -612,7 +624,7 @@ Templates: `.env.example` (Docker), `docs/cpanel.env.example` (cPanel).
 | `undo_school_import [ID] [--list] [--dry-run] [--yes]` | undo one wrong school import: removes (archives) the schools its audit entry lists, keeping ones with students or merges (`importer.undo`) |
 | `create_super_admin --email --name` | first Super Admin (prompts for password) |
 | `changepassword EMAIL` | reset an admin's password |
-| `send_queued` | send queued bulk messages (cron/worker, run one at a time) |
+| `send_queued` | send queued bulk messages and retry undelivered confirmation emails (cron/worker, run one at a time) |
 | `find_non_english` | list stored text that isn't English |
 | `collectstatic --noinput` | gather CSS/JS for production |
 

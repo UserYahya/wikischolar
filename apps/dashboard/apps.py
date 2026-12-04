@@ -18,6 +18,8 @@ class DashboardConfig(AppConfig):
         nav("Regions & districts", "dashboard:locations", "reference.view", 32, "reference", group="Schools & places")
         nav("Messages", "dashboard:batches", "messages.view", 40, "notifications", group="Messaging")
         nav("Bounced emails", "dashboard:bounced_emails", "messages.view", 40.5, "notifications", group="Messaging")
+        nav("Undelivered confirmations", "dashboard:undelivered_confirmations", "messages.view", 40.6, "notifications",
+            group="Messaging")
         nav("System emails", "dashboard:system_emails", "settings.manage", 41, "notifications", group="Messaging")
         nav("Email & SMS settings", "dashboard:email_settings", "settings.manage", 42, "notifications",
             group="Messaging")
