@@ -409,3 +409,6 @@ td.nowrap { white-space: nowrap; }
   .delta { font-size: .6875rem; padding: .15rem .3rem; }
 }
 @media (max-width: 900px) and (prefers-reduced-motion: reduce) { .side, .nav-open .side, .scrim { transition: none; } }
+
+.toolbar a.link[aria-current] { font-weight: 600; text-decoration: none; }
+.tries { margin: 4px 0 0; padding-left: 18px; }

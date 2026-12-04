@@ -201,7 +201,8 @@ class DashboardTests(WSTestCase):
         labels = [g.label for g in groups]
         self.assertEqual(labels, ["", "", "Students", "Schools & places", "Messaging", "Administration"])
         messaging = next(g for g in groups if g.label == "Messaging")
-        self.assertEqual([i.label for i in messaging.items], ["Messages", "Bounced emails", "System emails", "Email & SMS settings"])
+        self.assertEqual([i.label for i in messaging.items], ["Messages", "Bounced emails", "Undelivered confirmations",
+                                                         "System emails", "Email & SMS settings"])
 
     def test_single_tool_group_is_a_plain_link(self):
         viewer_groups = nav_groups_for(self.viewer)

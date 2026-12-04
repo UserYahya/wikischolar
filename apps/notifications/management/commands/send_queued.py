@@ -1,12 +1,13 @@
 from django.core.management.base import BaseCommand
 
 from apps.notifications.models import EmailBatch, SmsBatch
-from apps.notifications.services import dispatch_batch
+from apps.notifications.services import dispatch_batch, run_retries
 
 
 class Command(BaseCommand):
-    help = ("Send every queued bulk message (run from cron every minute, or a worker loop). Safe to run while "
-            "the dashboard is sending too: each message is claimed once.")
+    help = ("Send every queued bulk message, and retry emails that weren't delivered (e.g. registration "
+            "confirmations). Run from cron every minute, or a worker loop. Safe to run while the dashboard is "
+            "sending too: each message is claimed once.")
 
     def handle(self, **opts):
         n = 0
@@ -16,3 +17,6 @@ class Command(BaseCommand):
                 n += 1
                 self.stdout.write(f"{batch.batch_code}: {left} still queued")
         self.stdout.write(self.style.SUCCESS(f"Dispatched {n} batch(es)."))
+        retried = run_retries()
+        if retried:
+            self.stdout.write(f"Retried {retried} undelivered email(s).")

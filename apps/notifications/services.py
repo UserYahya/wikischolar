@@ -215,10 +215,11 @@ def send_system_email_test(key, to, *, request):
 
 
 # ---- Transactional ---------------------------------------------------------- #
-def send_transactional_email(kind, to, subject, body, student=None, html=None):
+def send_transactional_email(kind, to, subject, body, student=None, html=None, resend_of=None):
+    """`resend_of`: the earlier log this one sends again (see retries below)."""
     log = NotificationLog.objects.create(
         channel=Channel.EMAIL, kind=kind, destination=to, student=student,
-        wikischolar_id=student.wikischolar_id if student else "")
+        wikischolar_id=student.wikischolar_id if student else "", resend_of=resend_of)
     return _deliver(log, body, subject, html=html)
 
 
@@ -237,11 +238,27 @@ def send_transactional_sms(kind, to, body, student=None):
         return log
 
 
-def send_system_email(key, kind, to, values, student=None):
+def send_system_email(key, kind, to, values, student=None, resend_of=None):
     """Send a registered system email (text + HTML) to one address."""
     subject, body = render_system_email(key, values)
     return send_transactional_email(kind, to, subject, body, student=student,
-                                    html=render_system_email_html(key, values))
+                                    html=render_system_email_html(key, values), resend_of=resend_of)
+
+
+# ---- Automatic retries ------------------------------------------------------ #
+# A module whose emails are worth sending again when they don't arrive (e.g. registration: the
+# confirmation) registers a function `fn(now) -> number sent`; send_queued (the worker, every minute)
+# runs them all.
+_RETRIERS = []
+
+
+def register_retry(fn):
+    if fn not in _RETRIERS:
+        _RETRIERS.append(fn)
+
+
+def run_retries(now=None):
+    return sum(fn(now or timezone.now()) for fn in _RETRIERS)
 
 
 def email_delivery():
@@ -455,8 +472,13 @@ BREVO_EVENTS = {"delivered": "delivered", "hard_bounce": "bounced", "invalid_ema
                 "blocked": "failed", "error": "failed"}
 
 
-# Postmark bounce types that mean the address will never work; others (Transient, SoftBounce…) are retried.
+# Postmark bounce types that mean the address will never work: the address is suppressed.
 POSTMARK_HARD_BOUNCES = {"HardBounce", "BadEmailAddress", "DnsError", "ManuallyDeactivated"}
+# The message didn't arrive this time, but the address may work later: a full mailbox, or the receiving
+# server (often Gmail) blocked it as suspicious. Marked "failed" with the reason; registration retries
+# its confirmation. Postmark doesn't send these again itself. Not here: Transient (Postmark is still
+# trying), and notices that aren't failures (AutoResponder, Subscribe, ChallengeVerification…).
+POSTMARK_TEMPORARY_FAILURES = {"SoftBounce", "Blocked", "SpamNotification", "DMARCPolicy", "SMTPApiError", "Unknown"}
 
 
 def normalize_event(event):
@@ -469,7 +491,11 @@ def normalize_event(event):
             status = "delivered"
         elif kind == "Bounce" and event.get("Type") in POSTMARK_HARD_BOUNCES:
             status = "bounced"
+        elif kind == "Bounce" and event.get("Type") in POSTMARK_TEMPORARY_FAILURES:
+            status = "failed"
         error = " ".join(str(event.get(k) or "") for k in ("Description", "Details")).strip() if kind == "Bounce" else ""
+        if status == "failed":
+            error = f"{event.get('Type')}: {error}"
         return str(event.get("MessageID") or ""), status, error
     if "event" in event:  # Brevo
         return (str(event.get("message-id") or event.get("message_id") or ""),
@@ -484,6 +510,8 @@ def apply_delivery_event(channel, provider_message_id, status, error=""):
     if status not in mapping or not provider_message_id:
         return 0
     logs = NotificationLog.objects.filter(channel=channel, provider_message_id=provider_message_id)
+    if status == "failed":  # a late failure report never undoes a delivery or a hard bounce
+        logs = logs.exclude(status__in=(NotificationLog.Status.DELIVERED, NotificationLog.Status.BOUNCED))
     if status == "bounced" and channel == Channel.EMAIL:
         for log in logs:  # a hard bounce: never send to this address again (until an admin removes it)
             EmailSuppression.objects.get_or_create(email=log.destination.strip().lower(), defaults={

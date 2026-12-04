@@ -1,4 +1,5 @@
 import csv
+from datetime import timedelta
 
 from django.conf import settings
 from django.contrib import messages
@@ -6,12 +7,14 @@ from django.db.models import Q
 from django.http import Http404, StreamingHttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from apps.core import audit
 from apps.core.permissions import require_perm
 from apps.notifications import services as notify
 from apps.notifications.models import Channel, EmailSuppression, NotificationLog
+from apps.registration import services as registration
 
 from .. import filters
 from ..forms import ComposeForm
@@ -214,3 +217,57 @@ def bounced_email_remove(request, pk):
     notify.remove_suppression(sup, request=request)
     messages.success(request, f"{sup.email} can receive email again.")
     return redirect("dashboard:bounced_emails")
+
+
+UNDELIVERED_STATES = {
+    "retrying": "Will try again", "sent_on_retry": "Sent again", "gave_up": "Gave up",
+    "hard_bounce": "Address doesn't exist", "archived": "Student archived",
+}
+UNDELIVERED_DAYS = 30
+
+
+def _waits_text(waits):
+    """(30 min, 2 h, 8 h) -> "30 minutes, 2 hours and 8 hours"."""
+    def one(w):
+        minutes = int(w.total_seconds() // 60)
+        if minutes % 60:
+            return f"{minutes} minute{'s' if minutes != 1 else ''}"
+        return f"{minutes // 60} hour{'s' if minutes != 60 else ''}"
+    words = [one(w) for w in waits]
+    return ", ".join(words[:-1]) + " and " + words[-1] if len(words) > 1 else "".join(words)
+
+
+@require_perm("messages.view")
+def undelivered_confirmations(request):
+    """Registration confirmation emails that didn't arrive (rejected, a temporary bounce, or blocked by the
+    receiving server), with each automatic or manual retry and how it ended."""
+    state = request.GET.get("state", "")
+    incidents = registration.confirmation_incidents(timezone.now() - timedelta(days=UNDELIVERED_DAYS))
+    counts = {k: sum(1 for i in incidents if i.state == k) for k in UNDELIVERED_STATES}
+    if state in UNDELIVERED_STATES:
+        incidents = [i for i in incidents if i.state == state]
+    page, qstring = paginate(request, incidents, 100)
+    return render(request, "dashboard/undelivered_confirmations.html", {
+        "page": page, "qstring": qstring, "state": state,
+        "states": [(k, label, counts[k]) for k, label in UNDELIVERED_STATES.items()],
+        "total": sum(counts.values()), "days": UNDELIVERED_DAYS, "waits": _waits_text(registration.CONFIRMATION_RETRY_WAITS),
+        "can_send": request.user.has_perm_code("messages.send"),
+        "can_edit": request.user.has_perm_code("students.edit"),
+    })
+
+
+@require_POST
+@require_perm("messages.send")
+def undelivered_confirmation_resend(request, pk):
+    log = NotificationLog.objects.filter(pk=pk, channel=Channel.EMAIL, kind=NotificationLog.Kind.CONFIRMATION).first()
+    if log is None:
+        raise Http404
+    new = registration.resend_confirmation(log, request=request)
+    if new is None:
+        messages.warning(request, "Not sent: it was already sent again, the student is archived, or the address "
+                                  "hard-bounced (fix the student's email first).")
+    elif new.status == NotificationLog.Status.FAILED:
+        messages.warning(request, f"Could not send it to {new.destination}: {new.error}")
+    else:
+        messages.success(request, f"Confirmation sent again to {new.destination}.")
+    return redirect(reverse("dashboard:undelivered_confirmations") + (f"?{request.GET.urlencode()}" if request.GET else ""))
