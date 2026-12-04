@@ -297,7 +297,7 @@ Analytics) will plug into the same app.
 * **HTML emails**: every email (OTP, confirmation, bulk messages, test emails) is sent as a
   designed HTML email (logo, white card, footer with a "Visit WikiScholar" link and the contact address) **plus**
   the plain text for mail apps without HTML. Admins still write plain text; links and email
-  addresses become clickable (a web link reads "Open link" rather than its address, because Brevo rewrites links to its tracking URL; the verification code email has no links at all). System emails show some placeholders richly: `{code}` in a large
+  addresses become clickable (a web link reads "Open link" rather than its address, because Brevo rewrites links to its tracking URL; the verification code email has no links or web addresses at all: no logo image (the header shows the text wordmark), and its wording can't be saved with a web address in it; its subject carries the code ("Your WikiScholar verification code is {code}") and it opens with "Use this code to complete your WikiScholar registration for {email}."). System emails show some placeholders richly: `{code}` in a large
   box, `{wikischolar_id}` highlighted, `{details}` as a table (`html_values` on `SystemEmail`;
   layout in `apps/notifications/html_email.py` and `templates/notifications/email.html`). The logo
   is loaded from `WS_PUBLIC_URL`.

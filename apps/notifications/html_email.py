@@ -14,6 +14,9 @@ from django.templatetags.static import static
 from django.utils.html import escape
 
 _LINK = re.compile(r"(https?://[^\s<]+[^\s<.,;:!?)\]'\"])|([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})")
+# Web addresses as spam filters read them: with a scheme, starting www., or a domain followed by a path.
+# Email addresses don't match (no scheme, www. or slash).
+URL = re.compile(r"(?i)(?:\bhttps?://|\bwww\.)[^\s<>]+|(?<![@\w.-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/[^\s<>]*")
 _TOKEN = "\x00{}\x00"  # stands in for a placeholder while the text is escaped; never typed by anyone
 
 
@@ -27,6 +30,15 @@ def _linkify(escaped):
             return f'<a href="{url}" style="color:#0A6B4B;">Open link</a>'
         return f'<a href="mailto:{email}" style="color:#0A6B4B;">{email}</a>'
     return _LINK.sub(repl, escaped)
+
+
+def find_urls(text):
+    return URL.findall(text or "")
+
+
+def strip_urls(text):
+    """`text` without web addresses (for emails that must carry none, like the verification code)."""
+    return re.sub(r"[ \t]{2,}", " ", URL.sub("", text or ""))
 
 
 def text_to_html(text, fragments=None, links=True):
@@ -63,10 +75,12 @@ def logo_url(base_url=None):
 def render_html(body, *, subject="", fragments=None, base_url=None, links=True):
     """The full HTML document for an email whose plain text is `body`. `base_url` overrides
     WS_PUBLIC_URL for the logo (the dashboard preview uses the address it is opened at). links=False
-    sends no links at all: the text's addresses stay plain and the footer drops its website and contact links."""
+    sends no links and no URL at all: the text's addresses stay plain, the footer drops its website and
+    contact links, and the header shows the text wordmark instead of the logo image (the image's URL was the
+    last one left in the verification code email, which Gmail kept blocking as suspicious)."""
     ws = settings.WIKISCHOLAR
     return render_to_string("notifications/email.html", {
-        "subject": subject, "content": text_to_html(body, fragments, links), "logo_url": logo_url(base_url), "links": links,
+        "subject": subject, "content": text_to_html(body, fragments, links), "logo_url": logo_url(base_url) if links else "", "links": links,
         "contact_email": ws["CONTACT_EMAIL"], "site_url": ws["SITE_URL"].rstrip("/"),
     })
 

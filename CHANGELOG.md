@@ -3,6 +3,25 @@
 What changed, newest first. Every improvement adds an entry here and updates the documents it
 affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md)).
 
+## 2026-12-04
+
+### Changed
+- **The verification code email carries no URL at all, and says what the code is for.** Gmail kept
+  rejecting code emails sent through Postmark as "suspicious due to the nature of the content and/or
+  the links" after the links were removed (#40).
+  - No logo image: the header shows the text wordmark "WikiScholar" instead, so the image's address
+    is gone too. Other emails keep the logo.
+  - The subject carries the code: "Your WikiScholar verification code is 984465".
+  - The text opens with "Use this code to complete your WikiScholar registration for {email}." (new
+    `{email}` placeholder). Migration `registration 0012` puts the line in a customised code email
+    saved before (replacing the old "Your WikiScholar verification code is:" opening, or at the top), and
+    the code in its subject if that still reads the old default.
+  - The code email's wording can't be saved with a web address in it (`https://`, `www.` or a domain
+    with a path); email addresses are still allowed. A web address in wording saved before this is
+    left out when sending.
+  - DNS (outside the code): `registration.wikischolar.bd` had two DMARC records, which counts as none;
+    they were merged into one. 2 new tests.
+
 ## 2026-12-03
 
 ### Added

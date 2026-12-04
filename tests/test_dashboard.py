@@ -673,7 +673,7 @@ class EmailSettingsTests(WSTestCase):
         self.assertEqual((url, token, p["To"], p["From"], p["MessageStream"], p["TrackOpens"], p["TrackLinks"]),
                          ("https://api.postmarkapp.com/email", "pm-server-token", "rahim@gmail.com",
                           "WikiScholar <noreply@wikimedia.org.bd>", "outbound", False, "None"))
-        self.assertIn("verification code", p["TextBody"])
+        self.assertIn("complete your WikiScholar registration", p["TextBody"])
         self.assertIn("<html", p["HtmlBody"])
         from apps.notifications.models import NotificationLog
         self.assertEqual(NotificationLog.objects.get(kind="otp").provider_message_id,

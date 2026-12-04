@@ -50,7 +50,7 @@ def start_email_verification(email, *, request):
     ev.code_hash = _hash(code, ev.id)
     ev.save()
     log = notify.send_system_email(emails.OTP, NotificationLog.Kind.OTP, email,
-                                   {"code": code, "minutes": CFG["OTP_TTL_MINUTES"]})
+                                   {"code": code, "minutes": CFG["OTP_TTL_MINUTES"], "email": email})
     return ev, code, log
 
 
