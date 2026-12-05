@@ -460,6 +460,7 @@
   }
   emailIn.addEventListener("input", () => {
     typoBox.hidden = true; state.typoConfirmed = false; setError("email", "");
+    if (state.sentEmail && emailIn.value.trim().toLowerCase() !== state.sentEmail) watchSeq += 1;  // stop watching
     if (state.verifiedEmail && !isVerified()) {
       $("#verifiedNote").hidden = true; $("#sendOtp").hidden = false; $("#otpEntry").hidden = true;
       state.verificationId = null; state.verifiedEmail = null;
@@ -529,8 +530,45 @@
       startCooldown();
       startExpiry(data.expires_in_minutes);
       saveDraft();
+      watchCodeEmail();
     } catch (_) { setError("email", MSG.network); }
     finally { btn.removeAttribute("aria-busy"); btn.disabled = false; }
+  }
+  // ---------- did the code email bounce? ----------
+  // The email service reports a bounce about a minute after sending. Check a few times while the
+  // student waits; on a bounce, say so in plain words (from the server) and reopen the send button,
+  // instead of leaving them waiting for a code that will never arrive.
+  const WATCH_AT = [20, 40, 60, 90, 120, 180];  // seconds after sending
+  let watchSeq = 0;
+  function watchCodeEmail() {
+    const seq = ++watchSeq, vid = state.verificationId, started = Date.now();
+    const stillWaiting = () => seq === watchSeq && state.verificationId === vid && !state.verifiedEmail;
+    const check = async (i) => {
+      if (i >= WATCH_AT.length || !stillWaiting()) return;
+      setTimeout(async () => {
+        if (!stillWaiting()) return;
+        try {
+          const { ok, data } = await api(`/api/registration/email/status/?verification_id=${encodeURIComponent(vid)}`);
+          if (!stillWaiting()) return;
+          if (ok && data.message && (data.state === "hard_bounce" || data.state === "soft_bounce")) {
+            codeBounced(data.message);
+            return;
+          }
+        } catch (_) { /* try again at the next check */ }
+        check(i + 1);
+      }, Math.max(0, WATCH_AT[i] * 1000 - (Date.now() - started)));
+    };
+    check(0);
+  }
+  function codeBounced(message) {
+    watchSeq += 1;
+    stopExpiry();
+    $("#otpEntry").hidden = true; $("#email_otp").value = "";
+    state.verificationId = null; state.sentEmail = null; state.codeExpiresAt = null;
+    $("#sendOtp").hidden = false;
+    setError("email", message);
+    saveDraft();
+    emailIn.focus();
   }
   function showCodeEntry(email, debugCode) {
     $("#otpEntry").hidden = false;
@@ -703,6 +741,7 @@
       state.sentEmail = draft.sentEmail; state.codeExpiresAt = draft.codeExpiresAt;
       showCodeEntry(draftEmail);
       startExpiry((draft.codeExpiresAt - Date.now()) / 60000);
+      watchCodeEmail();
       $("#resendOtp").disabled = false;  // the resend wait may be over; the server rate-limits anyway
     }
     state.restoring = false;
