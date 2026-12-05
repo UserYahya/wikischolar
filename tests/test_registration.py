@@ -9,7 +9,8 @@ from apps.core.ids import next_wikischolar_id
 from apps.core.models import AuditLog
 from apps.reference.models import School
 from apps.registration.models import EmailVerification, Student
-from apps.registration.validators import normalize_phone, suggest_email_domain
+from apps.registration.validators import (email_domain_exists, gmail_local_problem, normalize_phone,
+                                          suggest_email_domain)
 
 from .base import WSTestCase
 
@@ -182,20 +183,68 @@ class RegistrationFlowTests(WSTestCase):
 class OtpTests(WSTestCase):
     def test_typo_warning_then_confirm(self):
         self.client.get("/")
-        r = self.post_json("/api/registration/email/send-otp/", {"email": "rahim@gmial.com"})
+        r = self.post_json("/api/registration/email/send-otp/", {"email": "rahim@gmaik.com"})
         self.assertEqual(r.json()["typo_suggestion"], "gmail.com")
         self.assertEqual(r.json()["message"], "Did you mean rahim@gmail.com?")
-        r = self.post_json("/api/registration/email/send-otp/", {"email": "rahim@gmial.com", "confirm_typo": True})
+        r = self.post_json("/api/registration/email/send-otp/", {"email": "rahim@gmaik.com", "confirm_typo": True})
         self.assertIn("verification_id", r.json())
         self.assertIsNone(suggest_email_domain("a@gmail.com"))
         self.assertIsNone(suggest_email_domain("a@du.ac.bd"))
+
+    def test_addresses_that_cannot_be_real_are_refused(self):
+        """From Postmark's hard bounces: these can't be kept even after "Keep this address"."""
+        self.client.get("/")
+        for typed, want in [("shreen@gamil.com", "shreen@gmail.com"), ("m@gmail.con", "m@gmail.com"),
+                            ("beauty148@gmail.compaulbd", "beauty148@gmail.com")]:
+            r = self.post_json("/api/registration/email/send-otp/", {"email": typed, "confirm_typo": True})
+            self.assertEqual(r.status_code, 400, typed)
+            self.assertEqual((r.json()["error"], r.json()["suggested_email"], r.json()["must_fix"]),
+                             ("email_impossible", want, True), typed)
+            self.assertEqual(self.client.get("/api/registration/email/check/", {"email": typed}).json()["error"],
+                             "email_impossible")
+        self.assertFalse(EmailVerification.objects.exists())
+
+    def test_email_com_and_mail_com_ask_about_gmail(self):
+        self.client.get("/")
+        for typed in ("jannat@email.com", "smd927222@mail.com"):
+            r = self.post_json("/api/registration/email/send-otp/", {"email": typed})
+            self.assertEqual(r.json()["typo_suggestion"], "gmail.com", typed)
+        r = self.post_json("/api/registration/email/send-otp/", {"email": "jannat@email.com", "confirm_typo": True})
+        self.assertIn("verification_id", r.json())  # a warning only: a real email.com user can keep it
+
+    def test_gmail_address_rules(self):
+        self.client.get("/")
+        for bad in ("shafiqulbari_22027@gmail.com", "rahim-uddin@gmail.com", "a" * 31 + "@gmail.com"):
+            r = self.post_json("/api/registration/email/send-otp/", {"email": bad})
+            self.assertEqual(r.json()["error"], "invalid_gmail", bad)
+            self.assertEqual(self.client.get("/api/registration/email/check/", {"email": bad}).json()["error"],
+                             "invalid_gmail")
+        for good in ("rahim.uddin@gmail.com", "Rahim2009@gmail.com", "rahim2009+ws@gmail.com"):
+            self.assertIsNone(gmail_local_problem(good), good)
+
+    def test_made_up_domain_is_refused_after_a_dns_lookup(self):
+        import socket
+        from unittest import mock
+        self.client.get("/")
+        self.domain_exists.return_value = False
+        r = self.post_json("/api/registration/email/send-otp/", {"email": "rahim@nosuchdomain-xyz.bd"})
+        self.assertEqual(r.json()["error"], "email_domain_missing")
+        self.domain_exists.assert_called_with("nosuchdomain-xyz.bd")
+        # the lookup itself: only "no such domain" counts; a DNS failure or timeout lets the address through
+        with mock.patch("socket.getaddrinfo", side_effect=socket.gaierror(socket.EAI_NONAME, "no")):
+            self.assertFalse(email_domain_exists("nosuchdomain-xyz.bd"))
+        with mock.patch("socket.getaddrinfo", side_effect=socket.gaierror(socket.EAI_AGAIN, "try later")):
+            self.assertTrue(email_domain_exists("flaky-dns.bd"))
+        with mock.patch("socket.getaddrinfo") as lookup:
+            self.assertTrue(email_domain_exists("gmail.com"))
+            lookup.assert_not_called()
 
     def test_typo_suggestions_for_missing_or_wrong_dot(self):
         for typed, want in [("a@gmailcom", "gmail.com"), ("a@gmail", "gmail.com"), ("a@gmail,com", "gmail.com"),
                             ("a@gamil.com", "gmail.com"), ("a@yahoocom", "yahoo.com"), ("a@hotmail.co", "hotmail.com"),
                             ("a@outlok.com", "outlook.com")]:
             self.assertEqual(suggest_email_domain(typed), want, typed)
-        for fine in ["a@gmail.com", "a@wikimedia.org.bd", "a@mail.com", "a@du.ac.bd"]:
+        for fine in ["a@gmail.com", "a@wikimedia.org.bd", "a@gmx.com", "a@du.ac.bd"]:
             self.assertIsNone(suggest_email_domain(fine), fine)
 
     def test_invalid_address_still_gets_a_suggestion(self):
@@ -401,9 +450,9 @@ class ConfirmationSmsTests(WSTestCase):
         from apps.notifications.providers.sms import ConsoleSmsProvider
         with mock.patch.object(ConsoleSmsProvider, "send", side_effect=RuntimeError("gateway down")), \
                 self.captureOnCommitCallbacks(execute=True):
-            s = self.register(email="sms-fails@gmail.com")
+            s = self.register(email="smsfails@gmail.com")
         self.assertTrue(s["wikischolar_id"].startswith("WS-"))
-        self.assertEqual(mail.outbox[-1].to, ["sms-fails@gmail.com"])
+        self.assertEqual(mail.outbox[-1].to, ["smsfails@gmail.com"])
         log = Student.objects.get(wikischolar_id=s["wikischolar_id"]).notifications.get(channel="sms")
         self.assertEqual(log.status, "failed")
         self.assertIn("gateway down", log.error)
