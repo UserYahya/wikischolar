@@ -103,6 +103,34 @@ def retry_blocked_codes(now):
     return sent
 
 
+# ---- Did the code email bounce? (shown on the code screen) -------------------------- #
+# Postmark reports a bounce about a minute after sending. Only bounces the student can act on are
+# shown, in plain words: never the server's technical reply. An ISP block is not shown: the code is
+# resent through the backup (retry_blocked_codes) and the student just waits for it.
+CODE_BOUNCE_MESSAGES = {
+    "hard_bounce": "We couldn't send your code: this email address doesn't exist. Please check the spelling, or use a different email address.",
+    "soft_bounce": ("We couldn't send your code: this email inbox is full or not accepting emails right now. "
+                    "Please clear some space in your email and send a new code, or use a different email address."),
+}
+
+
+def code_email_state(ev):
+    """"hard_bounce", "soft_bounce" or "waiting" for the email that carried this verification's code."""
+    log = (NotificationLog.objects
+           .filter(channel=Channel.EMAIL, kind=NotificationLog.Kind.OTP, destination=ev.email,
+                   created_at__gte=ev.created_at)
+           .order_by("created_at").first())
+    while log is not None and (newer := log.resends.order_by("-created_at").first()) is not None:
+        log = newer  # a resend (e.g. through the backup) is what the student waits for now
+    if log is None:
+        return "waiting"
+    if log.status == NotificationLog.Status.BOUNCED:
+        return "hard_bounce"
+    if log.status == NotificationLog.Status.FAILED and log.error.startswith("SoftBounce:"):
+        return "soft_bounce"
+    return "waiting"
+
+
 def check_email_code(verification_id, code):
     """Returns (ok, error_code)."""
     ev = EmailVerification.objects.select_for_update().filter(pk=verification_id).first()

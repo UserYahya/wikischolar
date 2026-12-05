@@ -52,6 +52,10 @@ MESSAGES = {
     "The security check didn't pass or has expired. Please do it again.":
         "নিরাপত্তা যাচাই সফল হয়নি বা মেয়াদ শেষ হয়ে গেছে। আবার করুন।",
     "Complete the security check first.": "আগে নিরাপত্তা যাচাইটি সম্পন্ন করুন।",
+    "We couldn't send your code: this email address doesn't exist. Please check the spelling, or use a different email address.":
+        "আপনার কোডটি পাঠানো যায়নি: এই ইমেইল ঠিকানাটির কোনো অস্তিত্ব নেই। বানানটি দেখে নিন, অথবা অন্য একটি ইমেইল ঠিকানা ব্যবহার করুন।",
+    "We couldn't send your code: this email inbox is full or not accepting emails right now. Please clear some space in your email and send a new code, or use a different email address.":
+        "আপনার কোডটি পাঠানো যায়নি: এই ইমেইলের ইনবক্স ভরে গেছে বা এখন ইমেইল নিচ্ছে না। ইমেইলে কিছু জায়গা খালি করে নতুন কোড পাঠান, অথবা অন্য একটি ইমেইল ঠিকানা ব্যবহার করুন।",
     "This email address can't be right: check the part after @.":
         "এই ইমেইল ঠিকানাটি সঠিক হতে পারে না: @ চিহ্নের পরের অংশটি দেখে নিন।",
     "Gmail addresses use only letters, numbers and dots (no _ or -). Check the address.":

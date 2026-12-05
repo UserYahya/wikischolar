@@ -17,6 +17,7 @@ from apps.notifications import services as notify
 from . import bangla, services
 from .choices import Gender, GuardianRelation, HeardFrom
 from .forms import RegistrationForm
+from .models import EmailVerification
 from .validators import (GMAIL_RULES_MESSAGE, email_domain_exists, gmail_local_problem, impossible_email_domain,
                          suggest_email_domain)
 
@@ -136,6 +137,25 @@ def send_otp(request):
     resp = {"verification_id": str(ev.id), "expires_in_minutes": settings.WIKISCHOLAR["OTP_TTL_MINUTES"]}
     if settings.DEBUG and settings.WIKISCHOLAR["OTP_DEBUG_ECHO"]:
         resp["debug_code"] = code
+    return JsonResponse(resp)
+
+
+@require_GET
+def code_email_status(request):
+    """Whether the email carrying this verification's code bounced, so the code screen can say so
+    instead of leaving the student waiting: {"state": "hard_bounce" | "soft_bounce" | "waiting",
+    "message"}. An ID this browser wasn't given answers "waiting" and reveals nothing."""
+    try:
+        vid = str(uuid.UUID(request.GET.get("verification_id", "")))
+    except ValueError:
+        return JsonResponse({"state": "waiting"})
+    if vid not in request.session.get(SESSION_KEY, []) and not services.pending_verification(vid):
+        return JsonResponse({"state": "waiting"})
+    ev = EmailVerification.objects.filter(pk=vid).first()
+    state = services.code_email_state(ev) if ev else "waiting"
+    resp = {"state": state}
+    if state in services.CODE_BOUNCE_MESSAGES:
+        resp["message"] = services.CODE_BOUNCE_MESSAGES[state]
     return JsonResponse(resp)
 
 

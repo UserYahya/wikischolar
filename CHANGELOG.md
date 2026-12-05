@@ -6,6 +6,14 @@ affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md
 ## 2026-12-05
 
 ### Added
+- **The code screen says when the code email bounced.** A student who typed a non-existent address (14
+  of 24 hard bounces on 3–5 Dec looked fine but didn't exist) or whose inbox is full used to wait for a
+  code that never came. The form now checks a few times in the first 3 minutes
+  (`/api/registration/email/status/`) and, on a hard or soft bounce, closes the code box and explains in
+  plain English and Bangla ("this email address doesn't exist…", "this email inbox is full…"), never the
+  server's technical reply. ISP blocks are not shown (the code is resent through the backup). 3 new tests.
+
+### Added
 - **A verification code Gmail blocked is resent through the backup service.** Postmark accepted these
   emails, and Gmail's block ("suspicious", 132 times on 3–5 Dec) came later by webhook, so the failover
   to the Gmail Workspace backup never ran and the student waited for a code that never came. Now the

@@ -1,3 +1,4 @@
+import json
 import re
 
 from django.conf import settings
@@ -9,6 +10,7 @@ from apps.core.ids import next_wikischolar_id
 from apps.core.models import AuditLog
 from apps.reference.models import School
 from apps.registration.models import EmailVerification, Student
+from apps.registration import bangla
 from apps.registration.validators import (email_domain_exists, gmail_local_problem, normalize_phone,
                                           suggest_email_domain)
 
@@ -238,6 +240,46 @@ class OtpTests(WSTestCase):
         with mock.patch("socket.getaddrinfo") as lookup:
             self.assertTrue(email_domain_exists("gmail.com"))
             lookup.assert_not_called()
+
+    def _code_then_event(self, event, email="rahim@gmail.com"):
+        from apps.notifications import services as notify
+        from apps.notifications.models import NotificationLog
+        self.client.get("/")
+        vid = self.post_json("/api/registration/email/send-otp/", {"email": email}).json()["verification_id"]
+        status = lambda: self.client.get("/api/registration/email/status/", {"verification_id": vid}).json()
+        self.assertEqual(status(), {"state": "waiting"})
+        log = NotificationLog.objects.get(destination=email, kind="otp")
+        NotificationLog.objects.filter(pk=log.pk).update(provider_message_id="pm-1")
+        if event:
+            notify.apply_delivery_event("email", *notify.normalize_event({"RecordType": "Bounce", "MessageID": "pm-1", **event}))
+        return vid, status
+
+    def test_code_screen_hears_about_a_hard_bounce_in_plain_words(self):
+        _, status = self._code_then_event({"Type": "HardBounce", "Description": "The server was unable to deliver",
+                                           "Details": "smtp; 550 5.1.1 The email account does not exist"})
+        r = status()
+        self.assertEqual(r["state"], "hard_bounce")
+        self.assertIn("doesn't exist", r["message"])
+        self.assertNotIn("550", json.dumps(r))
+        self.assertIn(r["message"], bangla.MESSAGES)
+
+    def test_code_screen_hears_about_a_soft_bounce(self):
+        _, status = self._code_then_event({"Type": "SoftBounce", "Description": "Soft bounce",
+                                           "Details": "smtp; 552 4.2.2 The recipient's inbox is out of storage space"})
+        r = status()
+        self.assertEqual(r["state"], "soft_bounce")
+        self.assertIn("inbox is full", r["message"])
+        self.assertNotIn("552", json.dumps(r))
+        self.assertIn(r["message"], bangla.MESSAGES)
+
+    def test_isp_block_is_not_shown_and_other_ids_reveal_nothing(self):
+        vid, status = self._code_then_event({"Type": "Blocked", "Description": "ISP block", "Details": "500 4.7.0"})
+        self.assertEqual(status(), {"state": "waiting"})
+        other = self.client_class()
+        for bad in (vid, "not-a-uuid"):
+            # a pending ID still answers in a new session (the browser may have lost its cookie): no bounce here
+            self.assertEqual(other.get("/api/registration/email/status/", {"verification_id": bad}).json(),
+                             {"state": "waiting"})
 
     def test_typo_suggestions_for_missing_or_wrong_dot(self):
         for typed, want in [("a@gmailcom", "gmail.com"), ("a@gmail", "gmail.com"), ("a@gmail,com", "gmail.com"),
