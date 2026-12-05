@@ -12,3 +12,4 @@ class RegistrationConfig(AppConfig):
         from . import emails, services
         emails.register()  # OTP + confirmation wording, editable on Dashboard -> System emails
         notify.register_retry(services.retry_confirmations)  # confirmation emails that didn't arrive
+        notify.register_retry(services.retry_blocked_codes)  # codes Gmail blocked: resent via the backup

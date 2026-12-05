@@ -320,6 +320,13 @@ Analytics) will plug into the same app.
   * **Which emails:** verification codes, registration confirmations and change notices always.
     Bulk messages only when *Also use it for bulk messages* is ticked (off by default, so a blocked
     batch can't use up the backup's daily limit that registration needs).
+  * **Blocked after sending:** Gmail sometimes refuses mail from the main service (Postmark) as
+    "suspicious" (an ISP block) after Postmark accepted it, so the failover never saw a failure. When
+    Postmark's webhook reports such a block for a verification code (`Blocked:` on the log), the worker
+    (`send_queued`, every minute) sends a **new code for the same verification** through the backup
+    only (`retry_blocked_codes`): within 15 minutes of the block, once, only if it is still the
+    address's newest code and has more than 2 minutes left. The open form keeps working, and the main
+    service is not rested for it.
   * **Visibility:** a notice on this page and on the Overview while the main service is failing
     (its last answer, when it is tried again, *Try the main service again now*); saving the main
     settings also ends the rest. Each service has its own *Send test* button; tests never fail over.
