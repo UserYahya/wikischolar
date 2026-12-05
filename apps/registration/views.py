@@ -17,7 +17,8 @@ from apps.notifications import services as notify
 from . import bangla, services
 from .choices import Gender, GuardianRelation, HeardFrom
 from .forms import RegistrationForm
-from .validators import suggest_email_domain
+from .validators import (GMAIL_RULES_MESSAGE, email_domain_exists, gmail_local_problem, impossible_email_domain,
+                         suggest_email_domain)
 
 SESSION_KEY = "ws_email_verifications"
 MESSAGES = {
@@ -31,6 +32,9 @@ MESSAGES = {
     "send_failed": "We couldn't send the code. Check the email address and try again.",
     "email_taken": services.EMAIL_TAKEN_MESSAGE,
     "security_check": "The security check didn't pass or has expired. Please do it again.",
+    "email_impossible": "This email address can't be right: check the part after @.",
+    "invalid_gmail": GMAIL_RULES_MESSAGE,
+    "email_domain_missing": "This email domain doesn't exist. Check the part after @.",
     "email_bounced": "Emails to this address bounce back: it may be mistyped or may not exist. "
                      "Check it, or use a different email address.",
 }
@@ -69,16 +73,35 @@ def _typo(email):
             "message": f"Did you mean {local}@{suggestion}?"}
 
 
+def _impossible(email):
+    """{error, message, typo_suggestion, suggested_email, must_fix} for an address that can't be real
+    ("gamil.com", "gmail.compaulbd"), else {}. The student can't keep it (no "Keep" button)."""
+    suggestion = impossible_email_domain(email)
+    if not suggestion:
+        return {}
+    local = email.rsplit("@", 1)[0]
+    return {"error": "email_impossible", "message": MESSAGES["email_impossible"], "must_fix": True,
+            "typo_suggestion": suggestion, "suggested_email": f"{local}@{suggestion}"}
+
+
 @require_GET
 def check_email(request):
-    """Instant typo hint while the user types; sends nothing and stores nothing."""
-    return JsonResponse(_typo(request.GET.get("email", "").strip().lower()[:254]))
+    """Instant hint while the user types; sends nothing and stores nothing."""
+    email = request.GET.get("email", "").strip().lower()[:254]
+    if bad := _impossible(email):
+        return JsonResponse(bad)
+    if problem := gmail_local_problem(email):
+        return JsonResponse({"error": "invalid_gmail", "message": problem})
+    return JsonResponse(_typo(email))
 
 
 @require_POST
 def send_otp(request):
     data = _json(request)
     email = str(data.get("email", "")).strip().lower()
+    # An address that can't be real is refused even after "Keep" (it would only bounce)
+    if bad := _impossible(email):
+        return JsonResponse(bad, status=400)
     # Typos first: "name@gmailcom" is invalid, but the useful answer is the suggestion.
     if not data.get("confirm_typo") and (typo := _typo(email)):
         return JsonResponse(typo)
@@ -88,6 +111,8 @@ def send_otp(request):
             raise ValidationError("not ascii")
     except ValidationError:
         return _err("invalid_email")
+    if gmail_local_problem(email):
+        return _err("invalid_gmail")
     # Cloudflare Turnstile (when configured): a fresh token for every code sent
     if not turnstile.verify(str(data.get("turnstile_token", "")), client_ip(request)):
         return _err("security_check")
@@ -98,6 +123,9 @@ def send_otp(request):
     # form can't be used to test many addresses quickly).
     if services.email_registered(email):
         return _err("email_taken", 409)
+    # A made-up domain (no DNS record at all) would only bounce. Looked up after the rate limit.
+    if not email_domain_exists(email.rsplit("@", 1)[1]):
+        return _err("email_domain_missing")
     # A hard bounce earlier (usually a typo): don't send again, ask for the right address
     if notify.suppression_for(email):
         return _err("email_bounced", 409)

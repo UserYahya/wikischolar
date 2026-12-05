@@ -441,6 +441,9 @@
     $("#typoText").innerHTML = bi("Did you mean {email}?", { email: data.suggested_email });
     $("#typoFix").innerHTML = biInline("Use {email}", { email: data.suggested_email });
     $("#typoFix").dataset.email = data.suggested_email;
+    // An address that can't be real ("gamil.com", "gmail.compaulbd") can only be corrected, not kept
+    $("#typoKeep").hidden = !!data.must_fix;
+    if (data.must_fix) setError("email", data.message);
     typoBox.hidden = false;
     sendAfterTypo = fromSend;
   }
@@ -451,7 +454,8 @@
     try {
       const { ok, data } = await api(`/api/registration/email/check/?email=${encodeURIComponent(email)}`);
       if (seq !== typoSeq || emailIn.value.trim().toLowerCase() !== email) return;
-      if (ok && data.typo_suggestion) showTypo(data); else typoBox.hidden = true;
+      if (data.typo_suggestion) showTypo(data); else typoBox.hidden = true;
+      if (data.error === "invalid_gmail") setError("email", data.message);
     } catch (_) { /* hint only; ignore network errors */ }
   }
   emailIn.addEventListener("input", () => {
