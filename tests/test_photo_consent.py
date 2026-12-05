@@ -32,7 +32,7 @@ class PhotoConsentTests(WSTestCase):
         self.assertTrue(given.photo_consent)
         self.assertLess((timezone.now() - given.photo_consent_at).total_seconds(), 60)
         # not ticked (or an older browser that doesn't send it): registration still works
-        payload_without = self.student(self.register(email="no-photo@gmail.com", phone="01812345678"))
+        payload_without = self.student(self.register(email="nophoto@gmail.com", phone="01812345678"))
         self.assertEqual((payload_without.photo_consent, payload_without.photo_consent_at), (False, None))
 
     def test_database_keeps_flag_and_date_together(self):
@@ -44,7 +44,7 @@ class PhotoConsentTests(WSTestCase):
 
     def test_dashboard_page_filter_search_and_export(self):
         yes = self.student(self.register(photo_consent=True))
-        no = self.student(self.register(email="no-photo@gmail.com", phone="01812345678"))
+        no = self.student(self.register(email="nophoto@gmail.com", phone="01812345678"))
         self.client.force_login(self.viewer)
         self.assertContains(self.client.get(f"/dashboard/students/{yes.wikischolar_id}/"), "Permitted")
         self.assertContains(self.client.get(f"/dashboard/students/{no.wikischolar_id}/"), "Not permitted")

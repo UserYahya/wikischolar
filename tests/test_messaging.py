@@ -400,10 +400,10 @@ class BouncedEmailTests(WSTestCase):
 
     def test_registration_form_refuses_a_bounced_address(self):
         from apps.notifications.models import EmailSuppression
-        EmailSuppression.objects.create(email="typo@gmial.com", reason="no such domain")
+        EmailSuppression.objects.create(email="mistyped@yahoo.com", reason="no such domain")
         self.client.get("/")
         mail.outbox.clear()
-        r = self.post_json("/api/registration/email/send-otp/", {"email": "Typo@gmial.com", "confirm_typo": True})
+        r = self.post_json("/api/registration/email/send-otp/", {"email": "Mistyped@yahoo.com", "confirm_typo": True})
         self.assertEqual((r.status_code, r.json()["error"]), (409, "email_bounced"))
         self.assertEqual(mail.outbox, [])
 

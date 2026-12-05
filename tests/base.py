@@ -1,3 +1,4 @@
+from unittest import mock
 import json
 import re
 
@@ -30,6 +31,10 @@ class WSTestCase(TestCase):
 
     def setUp(self):
         cache.clear()  # rate-limit counters
+        # No real DNS lookups in tests: every email domain exists unless a test says otherwise
+        patcher = mock.patch("apps.registration.views.email_domain_exists", return_value=True)
+        self.domain_exists = patcher.start()
+        self.addCleanup(patcher.stop)
 
     # ---- helpers ------------------------------------------------------------ #
     def post_json(self, url, data, client=None):

@@ -14,6 +14,18 @@ affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md
   minutes left, never for the backup's own emails. The resent log shows `django-mail-backup` and links
   to the blocked one. Other bounces (e.g. inbox full) are not resent. 4 new tests.
 
+### Changed
+- **Stronger email checks on the registration form**, from Postmark's hard bounces of 3–5 Dec (9 of 24
+  had a wrong domain, 1 an impossible Gmail name):
+  - An address that can't be real is refused, even after "Keep this address": a known misspelling of a
+    popular domain (`gamil.com`, `gmail.con`, …) or text after it (`gmail.compaulbd`). The form offers
+    the corrected address.
+  - `email.com` and `mail.com` now ask "Did you mean gmail.com?" (a warning; the address can be kept).
+  - Gmail addresses must follow Gmail's rules: letters, numbers and dots only, at most 30.
+  - A domain that doesn't exist in DNS is refused before a code is sent. A slow or failing DNS lookup
+    never blocks registration; answers are cached for a day; popular domains aren't looked up.
+  - 4 new tests.
+
 ## 2026-12-04
 
 ### Added

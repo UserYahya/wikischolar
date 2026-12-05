@@ -52,6 +52,12 @@ MESSAGES = {
     "The security check didn't pass or has expired. Please do it again.":
         "নিরাপত্তা যাচাই সফল হয়নি বা মেয়াদ শেষ হয়ে গেছে। আবার করুন।",
     "Complete the security check first.": "আগে নিরাপত্তা যাচাইটি সম্পন্ন করুন।",
+    "This email address can't be right: check the part after @.":
+        "এই ইমেইল ঠিকানাটি সঠিক হতে পারে না: @ চিহ্নের পরের অংশটি দেখে নিন।",
+    "Gmail addresses use only letters, numbers and dots (no _ or -). Check the address.":
+        "জিমেইল ঠিকানায় শুধু অক্ষর, সংখ্যা ও ডট (.) থাকে (_ বা - থাকে না)। ঠিকানাটি দেখে নিন।",
+    "This email domain doesn't exist. Check the part after @.":
+        "এই ইমেইল ডোমেইনের কোনো অস্তিত্ব নেই। @ চিহ্নের পরের অংশটি দেখে নিন।",
     "Emails to this address bounce back: it may be mistyped or may not exist. Check it, or use a different email address.":
         "এই ঠিকানায় পাঠানো ইমেইল ফেরত আসছে: ঠিকানাটি ভুল লেখা হতে পারে বা এর অস্তিত্ব নাও থাকতে পারে। দেখে নিন, অথবা অন্য একটি ইমেইল ঠিকানা ব্যবহার করুন।",
     "This email address is already registered for another student. Please use a different email address.":
