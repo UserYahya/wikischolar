@@ -3,6 +3,17 @@
 What changed, newest first. Every improvement adds an entry here and updates the documents it
 affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md)).
 
+## 2026-12-05
+
+### Added
+- **A verification code Gmail blocked is resent through the backup service.** Postmark accepted these
+  emails, and Gmail's block ("suspicious", 132 times on 3–5 Dec) came later by webhook, so the failover
+  to the Gmail Workspace backup never ran and the student waited for a code that never came. Now the
+  worker sends a new code for the same verification through the backup only, within a minute of the
+  block (the form needs nothing new). Only once, only for the address's newest code with more than 2
+  minutes left, never for the backup's own emails. The resent log shows `django-mail-backup` and links
+  to the blocked one. Other bounces (e.g. inbox full) are not resent. 4 new tests.
+
 ## 2026-12-04
 
 ### Added

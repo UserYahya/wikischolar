@@ -53,7 +53,7 @@ def suppression_for(email):
     return EmailSuppression.objects.filter(email=(email or "").strip().lower()).first()
 
 
-def _deliver(log, body, subject="", html=None):
+def _deliver(log, body, subject="", html=None, via_backup=False):
     """Email always goes out as text + branded HTML: `html` if given, else the provider builds it from the text.
     An email the main service fails to send is retried through the backup service when one is switched on
     (registration emails always; bulk messages only if the backup allows it): providers/email.py.
@@ -69,6 +69,8 @@ def _deliver(log, body, subject="", html=None):
     extra = {"html": html} if html else {}
     if log.channel == Channel.EMAIL and getattr(provider, "handles_backup", False):
         extra["purpose"] = "bulk" if log.kind == NotificationLog.Kind.BULK else "transactional"
+        if via_backup:  # only the backup service (see registration.services.retry_blocked_codes)
+            extra["purpose"] = "backup_only"
     result = provider.send(log.destination, body, subject=subject, **extra)
     log.attempts += 1
     log.provider = getattr(result, "provider", "") or provider.name
@@ -215,12 +217,13 @@ def send_system_email_test(key, to, *, request):
 
 
 # ---- Transactional ---------------------------------------------------------- #
-def send_transactional_email(kind, to, subject, body, student=None, html=None, resend_of=None):
-    """`resend_of`: the earlier log this one sends again (see retries below)."""
+def send_transactional_email(kind, to, subject, body, student=None, html=None, resend_of=None, via_backup=False):
+    """`resend_of`: the earlier log this one sends again (see retries below). `via_backup`: send through
+    the backup email service only."""
     log = NotificationLog.objects.create(
         channel=Channel.EMAIL, kind=kind, destination=to, student=student,
         wikischolar_id=student.wikischolar_id if student else "", resend_of=resend_of)
-    return _deliver(log, body, subject, html=html)
+    return _deliver(log, body, subject, html=html, via_backup=via_backup)
 
 
 def send_transactional_sms(kind, to, body, student=None):
@@ -238,11 +241,12 @@ def send_transactional_sms(kind, to, body, student=None):
         return log
 
 
-def send_system_email(key, kind, to, values, student=None, resend_of=None):
+def send_system_email(key, kind, to, values, student=None, resend_of=None, via_backup=False):
     """Send a registered system email (text + HTML) to one address."""
     subject, body = render_system_email(key, values)
     return send_transactional_email(kind, to, subject, body, student=student,
-                                    html=render_system_email_html(key, values), resend_of=resend_of)
+                                    html=render_system_email_html(key, values), resend_of=resend_of,
+                                    via_backup=via_backup)
 
 
 # ---- Automatic retries ------------------------------------------------------ #

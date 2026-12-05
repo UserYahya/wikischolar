@@ -55,6 +55,54 @@ def start_email_verification(email, *, request):
     return ev, code, log
 
 
+# ---- Verification codes the receiving server blocked ------------------------------ #
+# Gmail sometimes refuses mail from the main service (Postmark) for a while ("suspicious", an ISP block).
+# The main service had already accepted the email, so the failover never saw a failure: the block
+# arrives later by webhook and marks the log failed with "Blocked: ...". The student is still waiting
+# on the form, so a new code for the same verification goes out through the backup service.
+BLOCKED_CODE_WINDOW = timedelta(minutes=15)   # blocks reported later than this are not acted on
+BLOCKED_CODE_MIN_LEFT = timedelta(minutes=2)  # too close to expiry: the student will ask for a new code
+
+
+def retry_blocked_codes(now):
+    """Resend, through the backup service, each verification code that was blocked when the main
+    service sent it (run by send_queued every minute). Returns the number sent."""
+    blocked = (NotificationLog.objects
+               .filter(channel=Channel.EMAIL, kind=NotificationLog.Kind.OTP, status=NotificationLog.Status.FAILED,
+                       provider="django-mail", error__startswith="Blocked:", resends__isnull=True,
+                       created_at__gte=now - BLOCKED_CODE_WINDOW)
+               .order_by("created_at"))
+    sent = 0
+    for log in blocked:
+        with transaction.atomic():
+            log = NotificationLog.objects.select_for_update().filter(pk=log.pk).first()
+            if log is None or log.resends.exists():  # another worker got there first
+                continue
+            newer = NotificationLog.objects.filter(channel=Channel.EMAIL, kind=NotificationLog.Kind.OTP,
+                                                   destination=log.destination, created_at__gt=log.created_at)
+            if newer.exists():  # the student already asked for another code
+                continue
+            ev = (EmailVerification.objects.select_for_update()
+                  .filter(email=log.destination, status=EmailVerification.Status.PENDING,
+                          expires_at__gt=now + BLOCKED_CODE_MIN_LEFT).order_by("-created_at").first())
+            if ev is None:
+                continue
+            # A new code on the same verification: the open form keeps working with its ID. The old
+            # code never arrived, so nothing the student holds stops working.
+            code = f"{secrets.randbelow(1_000_000):06d}"
+            ev.code_hash = _hash(code, ev.id)
+            ev.save(update_fields=["code_hash"])
+            minutes = max(1, int((ev.expires_at - now).total_seconds() // 60))
+            new = notify.send_system_email(emails.OTP, NotificationLog.Kind.OTP, log.destination,
+                                           {"code": code, "minutes": minutes, "email": log.destination},
+                                           resend_of=log, via_backup=True)
+            if new.status == NotificationLog.Status.SENT:
+                sent += 1
+            else:
+                logger.warning("Blocked verification code for log %s not resent: %s", log.pk, new.error)
+    return sent
+
+
 def check_email_code(verification_id, code):
     """Returns (ok, error_code)."""
     ev = EmailVerification.objects.select_for_update().filter(pk=verification_id).first()

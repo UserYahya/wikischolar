@@ -468,3 +468,78 @@ class PostmarkAndBounceWithBackupTests(WSTestCase):
         send.assert_not_called()
         self.assertEqual(log.status, "failed")
         self.assertIn("hard-bounced", log.error)
+
+
+class BlockedCodeResendTests(FailoverCase):
+    """Gmail blocks a code the main service (Postmark) had already accepted: the block arrives later by
+    webhook, and a new code for the same verification goes out through the backup service."""
+
+    def block(self, log, kind="Blocked"):
+        notify.apply_delivery_event("email", *notify.normalize_event({
+            "RecordType": "Bounce", "Type": kind, "MessageID": log.provider_message_id,
+            "Description": "Gmail blocked it", "Details": "500 4.7.0 suspicious"}))
+        log.refresh_from_db()
+
+    def code_in(self, payload):
+        import re
+        return re.search(r"\b(\d{6})\b", payload["textContent"]).group(1)
+
+    def send_code(self, wire):
+        r, log = self.send_otp()
+        self.assertEqual((r.status_code, log.provider, wire.backup_sent), (200, "django-mail", []))
+        old = __import__("re").search(r"\b(\d{6})\b", wire.main_sent[-1].body).group(1)
+        return r.json()["verification_id"], log, old
+
+    def verify(self, vid, code):
+        return self.post_json("/api/registration/email/verify-otp/", {"verification_id": vid, "code": code}).json()
+
+    def test_blocked_code_is_resent_through_the_backup_with_a_new_code(self):
+        with Wire().on() as wire:
+            vid, log, old = self.send_code(wire)
+            self.block(log)
+            self.assertEqual(log.status, "failed")
+            self.assertEqual(notify.run_retries(), 1)
+            self.assertEqual(notify.run_retries(), 0)  # only once
+        (payload,) = wire.backup_sent
+        self.assertEqual(payload["to"], [{"email": log.destination}])
+        new = self.code_in(payload)
+        resent = NotificationLog.objects.get(resend_of=log)
+        self.assertEqual((resent.provider, resent.status, resent.kind), ("django-mail-backup", "sent", "otp"))
+        self.assertFalse(failover.look()[0])  # the main service is not rested for it
+        if new != old:
+            self.assertEqual(self.verify(vid, old)["error"], "wrong_code")
+        self.assertEqual(self.verify(vid, new), {"verified": True})
+
+    def test_no_resend_without_a_backup_or_for_other_bounces(self):
+        with Wire().on() as wire:
+            _, log, _ = self.send_code(wire)
+            self.block(log, kind="SoftBounce")  # inbox full: sending again won't help
+            self.assertEqual(notify.run_retries(), 0)
+            self.backup.is_active = False
+            self.backup.save()
+            _, log2, _ = self.send_code(wire)
+            self.block(log2)
+            self.assertEqual(notify.run_retries(), 0)
+        self.assertEqual(wire.backup_sent, [])
+        self.assertIn("No backup", NotificationLog.objects.get(resend_of=log2).error)
+
+    def test_no_resend_when_a_newer_code_exists_or_the_code_is_used_up(self):
+        with Wire().on() as wire:
+            _, log, _ = self.send_code(wire)
+            self.client.get("/")
+            self.post_json("/api/registration/email/send-otp/", {"email": log.destination})  # asked again
+            self.block(log)
+            self.assertEqual(notify.run_retries(), 0)
+            vid, log2, old = self.send_code(wire)
+            self.assertEqual(self.verify(vid, old), {"verified": True})
+            self.block(log2)
+            self.assertEqual(notify.run_retries(), 0)
+        self.assertEqual(wire.backup_sent, [])
+
+    def test_a_block_of_the_backups_own_email_is_not_resent(self):
+        with Wire().on() as wire:
+            _, log, _ = self.send_code(wire)
+            NotificationLog.objects.filter(pk=log.pk).update(provider="django-mail-backup")
+            self.block(log)
+            self.assertEqual(notify.run_retries(), 0)
+        self.assertEqual(wire.backup_sent, [])

@@ -57,9 +57,18 @@ class DjangoMailProvider(Provider):
         purpose: None = the main service only (also used to test a saved configuration);
         "transactional" (verification code, confirmation, change notice) or "bulk" = the email may be
         retried through the backup service. Bulk messages use the backup only when its "also for
-        bulk messages" box is ticked."""
+        bulk messages" box is ticked. "backup_only" = the backup service alone, e.g. for a code the
+        receiving server blocked when the main service sent it; the main service's rest is untouched."""
         from ..models import EmailSettings
         main = EmailSettings.active()
+        if purpose == "backup_only":
+            backup = EmailSettings.backup()
+            if backup is None:
+                return SendResult(ok=False, error="No backup email service is switched on.")
+            result, _ = self._attempt(backup, destination, body, subject, html, reply_fallback=main)
+            if result.ok:
+                result.provider = self.backup_name
+            return result
         backup = EmailSettings.backup() if purpose else None
         if backup is not None and purpose == "bulk" and not backup.backup_for_bulk:
             backup = None
