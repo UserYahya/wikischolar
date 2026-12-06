@@ -241,3 +241,23 @@ input:disabled, select:disabled { background: #EEF1EE; color: var(--muted); curs
   .print-only { display: block; margin: 4mm 0 0; font-size: 9pt; color: var(--muted); }
   a { color: inherit; text-decoration: none; }
 }
+
+/* Error popup: must be impossible to miss (bounced code email, inbox still full) */
+.alert-overlay { position: fixed; inset: 0; z-index: 1000; background: rgba(20, 24, 22, .62);
+  display: flex; align-items: center; justify-content: center; padding: 1rem; }
+.alert-overlay[hidden] { display: none; }
+.alert-card { background: var(--white); width: min(30rem, 100%); max-height: calc(100vh - 2rem); overflow: auto;
+  border-radius: 10px; border-top: 10px solid var(--error); padding: 1.2rem 1.3rem 1.3rem;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .35); }
+.alert-title { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin: 0 0 .7rem;
+  color: var(--error); font: 700 1.45rem/1.3 var(--display); }
+.alert-icon { display: inline-grid; place-items: center; width: 2.1rem; height: 2.1rem; border-radius: 50%;
+  background: var(--error); color: var(--white); font-size: 1.35rem; font-weight: 800; flex: none; }
+.alert-text { margin: 0 0 1rem; padding: .8rem .9rem; background: var(--error-soft); border-left: 5px solid var(--error);
+  border-radius: 4px; color: var(--ink); font-size: 1.15rem; font-weight: 600; line-height: 1.55; }
+.alert-text .bn { display: block; margin-top: .45rem; font-weight: 500; }
+.alert-tip { margin: 0 0 1rem; padding: .6rem .8rem; background: var(--marigold-soft); border-radius: 6px; font-size: 1.02rem; }
+.alert-tip summary { cursor: pointer; font-weight: 700; color: var(--deep); }
+.alert-tip p { margin: .5rem 0 0; }
+.alert-tip .bn { display: block; margin-top: .35rem; }
+.alert-ok { width: 100%; font-size: 1.1rem; padding-block: .8rem; }
