@@ -38,19 +38,52 @@ def roll_number(raw):
 # ---- Email typo detection (warning, never a block) ------------------------ #
 POPULAR_DOMAINS = ["gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "live.com",
                    "icloud.com", "ymail.com", "yahoo.co.uk", "protonmail.com", "googlemail.com"]
-KNOWN_TYPOS = {
-    "gamil.com": "gmail.com", "gnail.com": "gmail.com", "gmial.com": "gmail.com", "gmai.com": "gmail.com",
-    "gmail.co": "gmail.com", "gmail.con": "gmail.com", "gmail.cm": "gmail.com", "gmaill.com": "gmail.com",
-    "hotmial.com": "hotmail.com", "hotmai.com": "hotmail.com", "hotmil.com": "hotmail.com",
-    "yaho.com": "yahoo.com", "yahooo.com": "yahoo.com", "yahoo.con": "yahoo.com",
-    "outlok.com": "outlook.com", "outllook.com": "outlook.com",
-}
 LEGIT_LOOKALIKES = {"mail.com", "gmx.com", "email.com", "yandex.com", "aol.com", "zoho.com"}
-# Real providers, but in our hard bounces almost always a slip for gmail.com: asked about (a warning)
-PROBABLY_MEANT = {"email.com": "gmail.com", "mail.com": "gmail.com"}
+# Misspelt domains ("gamil.com", "gemail.com") and real providers that are usually a slip ("email.com")
+# are EmailDomainRule rows, managed on the dashboard's "Email domain rules" page, not listed here.
+RULES_CACHE_KEY = "email-domain-rules"
+RULES_CACHE_SECONDS = 60
 # A popular domain with extra letters after it ("gmail.compaulbd"): never a real address
 _TRAILING_JUNK = re.compile(r"^(gmail|googlemail|yahoo|hotmail|outlook)\.com[a-z0-9.-]+$")
 GMAIL_DOMAINS = {"gmail.com", "googlemail.com"}
+
+
+def active_domain_rules():
+    """[(pattern, action, correct_to, pk)] of the active rules: cached briefly, cleared when one changes."""
+    from django.core.cache import cache
+    rules = cache.get(RULES_CACHE_KEY)
+    if rules is None:
+        from .models import EmailDomainRule
+        rules = list(EmailDomainRule.objects.filter(active=True).values_list("pattern", "action", "correct_to", "pk"))
+        cache.set(RULES_CACHE_KEY, rules, RULES_CACHE_SECONDS)
+    return rules
+
+
+def forget_domain_rules():
+    from django.core.cache import cache
+    cache.delete(RULES_CACHE_KEY)
+
+
+def pattern_matches(pattern, domain):
+    """Exact match, or * standing for any letters ("*gmail.com" matches "12gmail.com", not "gmail.com")."""
+    if "*" not in pattern:
+        return pattern == domain
+    return re.fullmatch(".+".join(re.escape(p) for p in pattern.split("*")), domain) is not None
+
+
+def matching_rule(domain, action=None, count=False):
+    """The first active rule for this domain (exact patterns before * patterns), as (action, correct_to)."""
+    rules = sorted(active_domain_rules(), key=lambda r: "*" in r[0])
+    for pattern, act, correct, pk in rules:
+        if (action is None or act == action) and pattern_matches(pattern, domain):
+            if count:
+                from django.db.models import F
+                from django.utils import timezone
+                from .models import EmailDomainRule
+                EmailDomainRule.objects.filter(pk=pk).update(times_matched=F("times_matched") + 1,
+                                                             last_matched_at=timezone.now())
+            return act, correct
+    return None
 
 
 def _levenshtein(a, b):
@@ -63,21 +96,21 @@ def _levenshtein(a, b):
     return prev[-1]
 
 
-def suggest_email_domain(email):
+def suggest_email_domain(email, count=False):
     """Return a corrected domain if the entered one looks like a typo, else None.
     Also catches a missing or mistyped dot ("gmailcom", "gmail", "gmail,com")."""
     if "@" not in (email or ""):
         return None
     domain = email.rsplit("@", 1)[1].lower().strip().strip(".")
-    if domain in PROBABLY_MEANT:
-        return PROBABLY_MEANT[domain]
+    if domain and (rule := matching_rule(domain, count=count)):
+        return rule[1]
     if not domain or domain in POPULAR_DOMAINS or domain in LEGIT_LOOKALIKES:
         return None
     fixed = re.sub(r"[,;: ]+", ".", domain)
     if fixed in POPULAR_DOMAINS:
         return fixed
-    if fixed in KNOWN_TYPOS:
-        return KNOWN_TYPOS[fixed]
+    if fixed != domain and (rule := matching_rule(fixed)):
+        return rule[1]
     if "." not in fixed:
         # "gmail" / "gmailcom" / "gmial": compare with each popular name with and without its dot
         for d in POPULAR_DOMAINS:
@@ -89,15 +122,15 @@ def suggest_email_domain(email):
     return best if _levenshtein(fixed, best) <= 2 else None
 
 
-def impossible_email_domain(email):
+def impossible_email_domain(email, count=False):
     """The corrected domain when the entered one can't be a real mailbox: a known misspelling of a
     popular domain ("gamil.com", "gmail.con") or a popular domain with text after it
     ("gmail.compaulbd"). Unlike suggest_email_domain this is not a warning: the code is not sent."""
     if "@" not in (email or ""):
         return None
     domain = email.rsplit("@", 1)[1].lower().strip().strip(".")
-    if domain in KNOWN_TYPOS:
-        return KNOWN_TYPOS[domain]
+    if domain and (rule := matching_rule(domain, "block", count=count)):
+        return rule[1]
     m = _TRAILING_JUNK.match(domain)
     return f"{m.group(1)}.com" if m else None
 

@@ -263,3 +263,36 @@ class SystemEmailForm(forms.Form):
             for problem in notify.template_problems(self.email, data["subject"], data["body"]):
                 self.add_error("body", problem)
         return data
+
+
+class EmailDomainRuleForm(forms.ModelForm):
+    """A misspelt email domain the registration form should catch (Email domain rules page)."""
+    class Meta:
+        from apps.registration.models import EmailDomainRule
+        model = EmailDomainRule
+        fields = ["pattern", "action", "correct_to", "note", "active"]
+        labels = {"pattern": "Domain after @", "correct_to": "Correct domain"}
+        help_texts = {
+            "pattern": "Exactly as students type it, e.g. gemail.com. Use * for any letters: *gmail.com catches 12gmail.com.",
+            "note": "Optional: why it was added.",
+        }
+
+    def __init__(self, *args, **kwargs):
+        from apps.registration.validators import POPULAR_DOMAINS
+        super().__init__(*args, **kwargs)
+        self.fields["correct_to"] = forms.ChoiceField(label="Correct domain",
+                                                      choices=[(d, d) for d in POPULAR_DOMAINS])
+
+    def clean_pattern(self):
+        from apps.registration.validators import LEGIT_LOOKALIKES, POPULAR_DOMAINS, pattern_matches
+        p = self.cleaned_data["pattern"].strip().lower().lstrip("@")
+        if not re.fullmatch(r"[a-z0-9*][a-z0-9.*-]*\.[a-z0-9*-]+", p) or "**" in p:
+            raise forms.ValidationError("Write a domain like gemail.com (letters, digits, dots, - and *).")
+        if p.replace("*", "") == "" or len(p.replace("*", "").replace(".", "")) < 3:
+            raise forms.ValidationError("Too broad: write more of the domain.")
+        hit = [d for d in POPULAR_DOMAINS if pattern_matches(p, d)]
+        if hit:
+            raise forms.ValidationError(f"This would catch the real address {hit[0]}, so it can't be a rule.")
+        if p in LEGIT_LOOKALIKES and self.data.get("action") == "block":
+            raise forms.ValidationError(f"{p} is a real email provider: use Warn so students can keep it.")
+        return p

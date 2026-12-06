@@ -154,3 +154,40 @@ class EditHistory(models.Model):
     class Meta:
         db_table = "edit_history"
         ordering = ["-changed_at", "-id"]
+
+
+class EmailDomainRule(models.Model):
+    """A misspelt email domain the registration form catches, managed from the dashboard instead of code.
+    `pattern` is an exact domain ("gemail.com") or uses * for "any letters" ("*gmail.com" catches
+    "12gmail.com"). Block = the code is not sent until it's fixed; Warn = "did you mean …?", the student
+    may keep it (for real providers that are usually a slip, like email.com)."""
+    class Action(models.TextChoices):
+        BLOCK = "block", "Block (must fix)"
+        WARN = "warn", "Warn (did you mean…?)"
+
+    pattern = models.CharField(max_length=100, unique=True)
+    action = models.CharField(max_length=5, choices=Action.choices, default=Action.BLOCK)
+    correct_to = models.CharField(max_length=100)
+    note = models.CharField(max_length=200, blank=True)
+    active = models.BooleanField(default=True)
+    times_matched = models.PositiveIntegerField(default=0)
+    last_matched_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+")
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "email_domain_rules"
+        ordering = ["pattern"]
+
+    def __str__(self):
+        return f"{self.pattern} → {self.correct_to} ({self.action})"
+
+
+def _forget_domain_rules(**kwargs):
+    from .validators import forget_domain_rules
+    forget_domain_rules()
+
+
+models.signals.post_save.connect(_forget_domain_rules, sender=EmailDomainRule)
+models.signals.post_delete.connect(_forget_domain_rules, sender=EmailDomainRule)

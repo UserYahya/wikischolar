@@ -564,6 +564,14 @@ the traps we already hit:
    * **Bounced emails**: every hard bounce reported by either webhook puts the address on the suppression list
      (Messaging → *Bounced emails*). Nothing more is sent to it (the log says why), and the registration form
      asks for a different address. Admins can *Allow again* once the address is fixed.
+   * **Email domain rules** (Messaging → *Email domain rules*, `EmailDomainRule`): misspelt domains the
+     registration form catches, e.g. `gemail.com` → gmail.com. *Block* = the code isn't sent until it's
+     fixed; *Warn* = "Did you mean …?" (the student may keep it, for real providers like email.com). `*`
+     stands for any letters (`*gmail.com` catches `12gmail.com`); a pattern that would catch a real popular
+     domain is refused. The page suggests uncovered domains from the last 30 days of hard bounces with
+     one-click Block / Warn, has a "Test an address" box, and counts how often each rule caught an address.
+     Rules are cached for 60 s (cleared on save). Changes are audited. Structural checks (text after
+     ".com", edit-distance guesses, Gmail name rules) stay in `apps/registration/validators.py`.
    * **Undelivered confirmations** (Messaging → *Undelivered confirmations*): a registration confirmation
      email that failed (rejected when sending, or a temporary failure or block reported later) is sent again
      automatically, to the student's current address, 30 minutes, 2 hours, 8 hours and 24 hours after each
