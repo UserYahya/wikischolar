@@ -97,7 +97,8 @@
   function saveDraft() {
     if (state.restoring || state.done) return;
     const data = { step: state.step, verificationId: state.verificationId, verifiedEmail: state.verifiedEmail,
-                   sentEmail: state.sentEmail, codeExpiresAt: state.codeExpiresAt,
+                   sentEmail: state.sentEmail, codeExpiresAt: state.codeExpiresAt, codeSentAt: state.codeSentAt,
+                   waitEmail: state.waitEmail, waitUntil: state.waitUntil,
                    typoConfirmed: state.typoConfirmed, savedAt: Date.now(), fields: {} };
     DRAFT_FIELDS.forEach((n) => { data.fields[n] = val(n); });
     try { localStorage.setItem(DRAFT_KEY, JSON.stringify(data)); } catch (_) { /* storage off: no draft */ }
@@ -460,7 +461,8 @@
   }
   emailIn.addEventListener("input", () => {
     typoBox.hidden = true; state.typoConfirmed = false; setError("email", "");
-    if (state.sentEmail && emailIn.value.trim().toLowerCase() !== state.sentEmail) watchSeq += 1;  // stop watching
+    if (state.sentEmail && emailIn.value.trim().toLowerCase() !== state.sentEmail) stopWatching();
+    if (state.waitEmail && emailIn.value.trim().toLowerCase() !== state.waitEmail) { stopSendWait(); saveDraft(); }
     if (state.verifiedEmail && !isVerified()) {
       $("#verifiedNote").hidden = true; $("#sendOtp").hidden = false; $("#otpEntry").hidden = true;
       state.verificationId = null; state.verifiedEmail = null;
@@ -521,10 +523,12 @@
         { email, confirm_typo: state.typoConfirmed, turnstile_token: tsToken });
       if (data.typo_suggestion) { showTypo(data, { fromSend: true }); return; }  // token not used yet
       if (tsBox) resetTurnstile();  // the server has used this token
+      if (data.error === "inbox_full_wait") { inboxFullWait(email, data.retry_after, data.message, data.tip); return; }
       if (!ok) { setError(data.error === "security_check" ? "turnstile" : "email", data.message || MSG.network); return; }
       state.verificationId = data.verification_id;
       state.sentEmail = email;
       state.codeExpiresAt = Date.now() + data.expires_in_minutes * 60000;
+      state.codeSentAt = Date.now();
       showCodeEntry(email, data.debug_code);
       $("#email_otp").value = ""; $("#email_otp").focus();
       startCooldown();
@@ -532,43 +536,109 @@
       saveDraft();
       watchCodeEmail();
     } catch (_) { setError("email", MSG.network); }
-    finally { btn.removeAttribute("aria-busy"); btn.disabled = false; }
+    finally { btn.removeAttribute("aria-busy"); if (!state.waitUntil) btn.disabled = false; }
   }
   // ---------- did the code email bounce? ----------
-  // The email service reports a bounce about a minute after sending. Check a few times while the
-  // student waits; on a bounce, say so in plain words (from the server) and reopen the send button,
-  // instead of leaving them waiting for a code that will never arrive.
-  const WATCH_AT = [20, 40, 60, 90, 120, 180];  // seconds after sending
-  let watchSeq = 0;
-  function watchCodeEmail() {
-    const seq = ++watchSeq, vid = state.verificationId, started = Date.now();
-    const stillWaiting = () => seq === watchSeq && state.verificationId === vid && !state.verifiedEmail;
-    const check = async (i) => {
-      if (i >= WATCH_AT.length || !stillWaiting()) return;
-      setTimeout(async () => {
-        if (!stillWaiting()) return;
-        try {
-          const { ok, data } = await api(`/api/registration/email/status/?verification_id=${encodeURIComponent(vid)}`);
-          if (!stillWaiting()) return;
-          if (ok && data.message && (data.state === "hard_bounce" || data.state === "soft_bounce")) {
-            codeBounced(data.message);
-            return;
-          }
-        } catch (_) { /* try again at the next check */ }
-        check(i + 1);
-      }, Math.max(0, WATCH_AT[i] * 1000 - (Date.now() - started)));
-    };
-    check(0);
+  // The email service reports a bounce seconds to minutes after sending (a few hard bounces came after
+  // 3+ minutes). Check every 20 s for 2 minutes, then every minute up to 10 minutes, and at once when the
+  // student comes back to this page (e.g. from the Gmail app, where a background page's timers stop).
+  const WATCH_FAST_MS = 20000, WATCH_FAST_FOR_MS = 120000, WATCH_SLOW_MS = 60000, WATCH_FOR_MS = 600000;
+  let watchSeq = 0, watchTimer = null, lastCheck = 0;
+  const watching = () => state.verificationId && state.sentEmail && !state.verifiedEmail && state.codeSentAt
+    && Date.now() - state.codeSentAt < WATCH_FOR_MS;
+  async function checkCodeEmail() {
+    if (!watching()) return;
+    const seq = watchSeq, vid = state.verificationId;
+    lastCheck = Date.now();
+    try {
+      const { ok, data } = await api(`/api/registration/email/status/?verification_id=${encodeURIComponent(vid)}`);
+      if (seq !== watchSeq || state.verificationId !== vid || state.verifiedEmail) return;
+      if (ok && data.message && (data.state === "hard_bounce" || data.state === "soft_bounce")) {
+        codeBounced(data);
+        return;
+      }
+    } catch (_) { /* try again at the next check */ }
+    scheduleCheck(seq);
   }
-  function codeBounced(message) {
+  function scheduleCheck(seq) {
+    clearTimeout(watchTimer);
+    if (seq !== watchSeq || !watching()) return;
+    const age = Date.now() - state.codeSentAt;
+    watchTimer = setTimeout(checkCodeEmail, age < WATCH_FAST_FOR_MS ? WATCH_FAST_MS : WATCH_SLOW_MS);
+  }
+  function watchCodeEmail() {
     watchSeq += 1;
+    if (!state.codeSentAt) state.codeSentAt = Date.now();
+    scheduleCheck(watchSeq);
+  }
+  function stopWatching() { watchSeq += 1; clearTimeout(watchTimer); }
+  const checkNowIfBack = () => {
+    if (document.visibilityState === "visible" && watching() && Date.now() - lastCheck > 5000) checkCodeEmail();
+  };
+  document.addEventListener("visibilitychange", checkNowIfBack);
+  window.addEventListener("focus", checkNowIfBack);
+  window.addEventListener("pageshow", checkNowIfBack);
+
+  function codeBounced(data) {
+    stopWatching();
     stopExpiry();
     $("#otpEntry").hidden = true; $("#email_otp").value = "";
-    state.verificationId = null; state.sentEmail = null; state.codeExpiresAt = null;
+    const email = state.sentEmail;
+    state.verificationId = null; state.sentEmail = null; state.codeExpiresAt = null; state.codeSentAt = null;
     $("#sendOtp").hidden = false;
-    setError("email", message);
+    setError("email", data.message);
+    if (data.state === "soft_bounce" && data.retry_after > 0) startSendWait(email, data.retry_after);
     saveDraft();
-    emailIn.focus();
+    showAlert(data.message, data.tip);
+  }
+
+  // ---------- big error popup ----------
+  let alertReturnFocus = null;
+  function showAlert(message, tip, vars) {
+    $("#alertText").innerHTML = bi(message, vars);
+    $("#alertTip").hidden = !tip; $("#alertTip").open = false;
+    $("#alertTipText").innerHTML = tip ? bi(tip) : "";
+    alertReturnFocus = emailIn;
+    $("#alertBox").hidden = false;
+    $("#alertOk").focus();
+  }
+  function closeAlert() {
+    if ($("#alertBox").hidden) return;
+    $("#alertBox").hidden = true;
+    if (alertReturnFocus) alertReturnFocus.focus();
+  }
+  $("#alertOk").addEventListener("click", closeAlert);
+  $("#alertBox").addEventListener("keydown", (e) => { if (e.key === "Escape") closeAlert(); });
+
+  // ---------- inbox full: wait a few minutes before sending to the same address ----------
+  let sendWaitTimer = null;
+  const fmtTime = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+  function stopSendWait() {
+    clearInterval(sendWaitTimer);
+    state.waitEmail = null; state.waitUntil = null;
+    const btn = $("#sendOtp"); btn.disabled = false;
+    btn.innerHTML = biInline("Send verification code");
+  }
+  function startSendWait(email, seconds) {
+    state.waitEmail = email; state.waitUntil = Date.now() + seconds * 1000;
+    const btn = $("#sendOtp");
+    clearInterval(sendWaitTimer);
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((state.waitUntil - Date.now()) / 1000));
+      if (left === 0 || emailIn.value.trim().toLowerCase() !== state.waitEmail) { stopSendWait(); saveDraft(); return; }
+      btn.disabled = true;
+      btn.innerHTML = biInline("Try again in {time}", { time: fmtTime(left) });
+    };
+    tick();
+    sendWaitTimer = setInterval(tick, 1000);
+  }
+  function inboxFullWait(email, seconds, message, tip) {
+    const time = fmtTime(Math.max(1, seconds || 0));
+    setError("email", "");
+    const el = $('[data-err="email"]'); if (el) el.innerHTML = bi(message, { time });
+    startSendWait(email, seconds || 0);
+    saveDraft();
+    showAlert(message, tip, { time });
   }
   function showCodeEntry(email, debugCode) {
     $("#otpEntry").hidden = false;
@@ -739,10 +809,14 @@
       // a code was sent but not entered yet (e.g. the student went to their email app to copy it)
       state.verificationId = draft.verificationId;
       state.sentEmail = draft.sentEmail; state.codeExpiresAt = draft.codeExpiresAt;
+      state.codeSentAt = draft.codeSentAt || Date.now();
       showCodeEntry(draftEmail);
       startExpiry((draft.codeExpiresAt - Date.now()) / 60000);
       watchCodeEmail();
       $("#resendOtp").disabled = false;  // the resend wait may be over; the server rate-limits anyway
+    }
+    if (draft.waitEmail && draft.waitEmail === draftEmail && draft.waitUntil > Date.now()) {
+      startSendWait(draft.waitEmail, (draft.waitUntil - Date.now()) / 1000);
     }
     state.restoring = false;
     // Reopen the furthest step that's still valid, never beyond the saved one.

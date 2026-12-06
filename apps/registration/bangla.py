@@ -54,8 +54,17 @@ MESSAGES = {
     "Complete the security check first.": "আগে নিরাপত্তা যাচাইটি সম্পন্ন করুন।",
     "We couldn't send your code: this email address doesn't exist. Please check the spelling, or use a different email address.":
         "আপনার কোডটি পাঠানো যায়নি: এই ইমেইল ঠিকানাটির কোনো অস্তিত্ব নেই। বানানটি দেখে নিন, অথবা অন্য একটি ইমেইল ঠিকানা ব্যবহার করুন।",
-    "We couldn't send your code: this email inbox is full or not accepting emails right now. Please clear some space in your email and send a new code, or use a different email address.":
-        "আপনার কোডটি পাঠানো যায়নি: এই ইমেইলের ইনবক্স ভরে গেছে বা এখন ইমেইল নিচ্ছে না। ইমেইলে কিছু জায়গা খালি করে নতুন কোড পাঠান, অথবা অন্য একটি ইমেইল ঠিকানা ব্যবহার করুন।",
+    "Your email inbox is full, so our code could not reach you. Please delete some old emails first, then try again. Or use a different email address.":
+        "আপনার ইমেইলের ইনবক্স ভরে গেছে, তাই আমাদের কোড আপনার কাছে পৌঁছায়নি। আগে কিছু পুরোনো ইমেইল মুছে ফেলুন, তারপর আবার চেষ্টা করুন। অথবা অন্য একটি ইমেইল ঠিকানা ব্যবহার করুন।",
+    "Open Gmail, delete old emails you don't need, then empty the Trash. Your photos and videos in Google Photos use the same space, so deleting some of them also helps.":
+        "জিমেইল খুলে অপ্রয়োজনীয় পুরোনো ইমেইল মুছে ফেলুন, তারপর ট্র্যাশ খালি করুন। গুগল ফটোসে রাখা ছবি ও ভিডিওও একই জায়গা নেয়, তাই সেখান থেকে কিছু মুছলেও জায়গা হবে।",
+    "Your inbox was full a moment ago. Please delete some emails, then try again in {time}. Or use a different email address.":
+        "একটু আগে আপনার ইনবক্স ভরা ছিল। কিছু ইমেইল মুছে ফেলুন, তারপর {time} পরে আবার চেষ্টা করুন। অথবা অন্য একটি ইমেইল ঠিকানা ব্যবহার করুন।",
+    "Send verification code": "যাচাই কোড পাঠান",
+    "How to free up space?": "কীভাবে জায়গা খালি করবেন?",
+    "Error": "ত্রুটি",
+    "OK": "ঠিক আছে",
+    "Try again in {time}": "{time} পরে আবার চেষ্টা করুন",
     "This email address can't be right: check the part after @.":
         "এই ইমেইল ঠিকানাটি সঠিক হতে পারে না: @ চিহ্নের পরের অংশটি দেখে নিন।",
     "Gmail addresses use only letters, numbers and dots (no _ or -). Check the address.":

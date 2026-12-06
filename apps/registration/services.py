@@ -109,9 +109,26 @@ def retry_blocked_codes(now):
 # resent through the backup (retry_blocked_codes) and the student just waits for it.
 CODE_BOUNCE_MESSAGES = {
     "hard_bounce": "We couldn't send your code: this email address doesn't exist. Please check the spelling, or use a different email address.",
-    "soft_bounce": ("We couldn't send your code: this email inbox is full or not accepting emails right now. "
-                    "Please clear some space in your email and send a new code, or use a different email address."),
+    "soft_bounce": ("Your email inbox is full, so our code could not reach you. Please delete some old emails first, "
+                    "then try again. Or use a different email address."),
 }
+INBOX_FULL_TIP = ("Open Gmail, delete old emails you don't need, then empty the Trash. Your photos and videos in "
+                  "Google Photos use the same space, so deleting some of them also helps.")
+# After an inbox-full bounce the same address waits this long before a new code: students were
+# pressing "send" again straight away, and the full inbox bounced it again (up to 7 times).
+INBOX_FULL_WAIT_SECONDS = 240
+
+
+def inbox_full_wait(email):
+    """Seconds this address must still wait after its last code bounced because the inbox was full (0 = none)."""
+    log = (NotificationLog.objects
+           .filter(channel=Channel.EMAIL, kind=NotificationLog.Kind.OTP, destination=email,
+                   status=NotificationLog.Status.FAILED, error__startswith="SoftBounce:",
+                   created_at__gte=timezone.now() - timedelta(seconds=INBOX_FULL_WAIT_SECONDS))
+           .order_by("-created_at").first())
+    if log is None:
+        return 0
+    return max(0, int(INBOX_FULL_WAIT_SECONDS - (timezone.now() - log.created_at).total_seconds()))
 
 
 def code_email_state(ev):

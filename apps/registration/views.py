@@ -38,6 +38,8 @@ MESSAGES = {
     "email_domain_missing": "This email domain doesn't exist. Check the part after @.",
     "email_bounced": "Emails to this address bounce back: it may be mistyped or may not exist. "
                      "Check it, or use a different email address.",
+    "inbox_full_wait": "Your inbox was full a moment ago. Please delete some emails, then try again in {time}. "
+                       "Or use a different email address.",
 }
 
 
@@ -130,6 +132,9 @@ def send_otp(request):
     # A hard bounce earlier (usually a typo): don't send again, ask for the right address
     if notify.suppression_for(email):
         return _err("email_bounced", 409)
+    # Inbox full a moment ago: sending again at once only bounces again, so wait a few minutes
+    if wait := services.inbox_full_wait(email):
+        return _err("inbox_full_wait", 429, retry_after=wait, tip=services.INBOX_FULL_TIP)
     ev, code, log = services.start_email_verification(email, request=request)
     if log.status == "failed":
         return _err("send_failed", 502)
@@ -156,6 +161,9 @@ def code_email_status(request):
     resp = {"state": state}
     if state in services.CODE_BOUNCE_MESSAGES:
         resp["message"] = services.CODE_BOUNCE_MESSAGES[state]
+    if state == "soft_bounce":
+        resp["tip"] = services.INBOX_FULL_TIP
+        resp["retry_after"] = services.inbox_full_wait(ev.email)
     return JsonResponse(resp)
 
 

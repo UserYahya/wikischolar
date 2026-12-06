@@ -3,6 +3,21 @@
 What changed, newest first. Every improvement adds an entry here and updates the documents it
 affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md)).
 
+## 2026-12-06
+
+### Changed
+- **A bounced code email is now impossible to miss, and a full inbox waits before a new code.** On 5–6 Dec
+  18 addresses bounced "inbox full" again and again (one 7 times): 16 had seen the message and simply
+  pressed send again. Now a bounce opens a big "Error / ত্রুটি" popup (red bar, icon, large text, English
+  and Bangla, one OK button) as well as the red line under the email field. For a full inbox the popup has
+  a "How to free up space?" tip, and the same address can't get a new code for 4 minutes: the send
+  button counts down ("Try again in 3:59"), and the server refuses it too (`inbox_full_wait`, 429 with
+  `retry_after`). A different address works at once. Plain-words message reworded to put "delete some
+  old emails first" first.
+- **The code screen listens longer for a bounce.** 5 of 51 hard bounces arrived after the old 3-minute
+  window. It now checks every 20 s for 2 minutes, then every minute up to 10 minutes, and at once when
+  the student comes back to the page (e.g. from the Gmail app, where a background page's timers stop).
+
 ## 2026-12-05
 
 ### Added
