@@ -64,9 +64,9 @@ def register_page(request):
     })
 
 
-def _typo(email):
+def _typo(email, count=False):
     """{typo_suggestion, suggested_email, message} when the domain looks mistyped, else {}."""
-    suggestion = suggest_email_domain(email)
+    suggestion = suggest_email_domain(email, count=count)
     if not suggestion:
         return {}
     local = email.rsplit("@", 1)[0]
@@ -74,10 +74,10 @@ def _typo(email):
             "message": f"Did you mean {local}@{suggestion}?"}
 
 
-def _impossible(email):
+def _impossible(email, count=False):
     """{error, message, typo_suggestion, suggested_email, must_fix} for an address that can't be real
     ("gamil.com", "gmail.compaulbd"), else {}. The student can't keep it (no "Keep" button)."""
-    suggestion = impossible_email_domain(email)
+    suggestion = impossible_email_domain(email, count=count)
     if not suggestion:
         return {}
     local = email.rsplit("@", 1)[0]
@@ -101,10 +101,10 @@ def send_otp(request):
     data = _json(request)
     email = str(data.get("email", "")).strip().lower()
     # An address that can't be real is refused even after "Keep" (it would only bounce)
-    if bad := _impossible(email):
+    if bad := _impossible(email, count=True):  # counted on the dashboard's rules page (only here, not while typing)
         return JsonResponse(bad, status=400)
     # Typos first: "name@gmailcom" is invalid, but the useful answer is the suggestion.
-    if not data.get("confirm_typo") and (typo := _typo(email)):
+    if not data.get("confirm_typo") and (typo := _typo(email, count=True)):
         return JsonResponse(typo)
     try:
         validate_email(email)

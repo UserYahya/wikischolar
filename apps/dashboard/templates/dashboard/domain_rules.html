@@ -1,0 +1,64 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Email domain rules{% endblock %}
+{% block content %}
+<header class="page-head"><h1>Email domain rules <span class="count">{{ total }}</span></h1>
+  {% if can_edit %}<a class="btn primary" href="{% url 'dashboard:domain_rule_add' %}">Add a rule</a>{% endif %}</header>
+<p class="lede">Misspelt email domains the registration form catches, like <strong>gemail.com</strong> for gmail.com.
+  <strong>Block</strong> = the student must fix it (no code is sent). <strong>Warn</strong> = “Did you mean …?”, the student may keep it.
+  Use <strong>*</strong> for any letters: <code>*gmail.com</code> catches <code>12gmail.com</code>. A change works on the form within a minute.</p>
+
+<form method="get" class="toolbar" role="search">
+  <label for="tq" class="visually-hidden">Test an address</label>
+  <input id="tq" name="test" value="{{ test }}" placeholder="Test an address, e.g. rahim@gemail.com">
+  <button class="btn">Test</button>
+  {% if test_result %}<span><strong>{{ test }}</strong>: {{ test_result }}</span>{% endif %}
+</form>
+
+{% if suggestions %}
+<section class="panel">
+  <h2>Suggested from bounces <small class="muted">(last {{ suggest_days }} days, not blocked by any rule)</small></h2>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Domain</th><th>Bounced addresses</th><th>Probably meant</th><th></th></tr></thead>
+    <tbody>{% for s in suggestions %}<tr>
+      <td>{{ s.domain }}{% if s.warned %} <small class="muted">(warned now)</small>{% endif %}</td>
+      <td>{{ s.count }}</td>
+      <td>{{ s.guess }}</td>
+      <td class="nowrap">{% if can_edit %}
+        {% if s.can_block %}<form method="post" action="{% url 'dashboard:domain_rule_add' %}" class="inline">{% csrf_token %}
+          <input type="hidden" name="pattern" value="{{ s.domain }}"><input type="hidden" name="action" value="block">
+          <input type="hidden" name="correct_to" value="{{ s.guess }}"><input type="hidden" name="active" value="on">
+          <input type="hidden" name="note" value="From bounces ({{ s.count }})"><button class="btn small">Block</button></form>{% endif %}
+        {% if not s.warned %}<form method="post" action="{% url 'dashboard:domain_rule_add' %}" class="inline">{% csrf_token %}
+          <input type="hidden" name="pattern" value="{{ s.domain }}"><input type="hidden" name="action" value="warn">
+          <input type="hidden" name="correct_to" value="{{ s.guess }}"><input type="hidden" name="active" value="on">
+          <input type="hidden" name="note" value="From bounces ({{ s.count }})"><button class="btn small">Warn</button></form>{% endif %}
+        <a class="link" href="{% url 'dashboard:domain_rule_add' %}?pattern={{ s.domain|urlencode }}&correct_to={{ s.guess|urlencode }}">Edit first</a>
+      {% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="hint">Many real addresses bounce because the name before @ doesn't exist: only add a rule when the domain itself is a misspelling.</p>
+</section>
+{% endif %}
+
+<form method="get" class="toolbar" role="search">
+  <label for="rq" class="visually-hidden">Search rules</label>
+  <input id="rq" name="q" value="{{ q }}" placeholder="Search rules">
+  <button class="btn">Search</button>{% if q %}<a class="link" href="{% url 'dashboard:domain_rules' %}">Clear</a>{% endif %}
+</form>
+{% if rules %}
+<div class="scroll"><table class="data">
+  <thead><tr><th>Domain after @</th><th>Action</th><th>Correct domain</th><th>Caught</th><th>Last caught</th><th>Note</th><th>Added by</th><th></th></tr></thead>
+  <tbody>{% for r in rules %}<tr{% if not r.active %} class="muted"{% endif %}>
+    <td><strong>{{ r.pattern }}</strong>{% if not r.active %} <small>(off)</small>{% endif %}</td>
+    <td>{% if r.action == "block" %}Block{% else %}Warn{% endif %}</td>
+    <td>{{ r.correct_to }}</td>
+    <td>{{ r.times_matched }}</td>
+    <td class="nowrap">{{ r.last_matched_at|date:"d/m/Y H:i"|default:"—" }}</td>
+    <td><small>{{ r.note|default:"—" }}</small></td>
+    <td><small>{{ r.created_by.email|default:"—" }}</small></td>
+    <td class="nowrap">{% if can_edit %}<a class="btn small" href="{% url 'dashboard:domain_rule_edit' r.pk %}">Edit</a>
+      <form method="post" action="{% url 'dashboard:domain_rule_delete' r.pk %}" class="inline">{% csrf_token %}<button class="btn small">Delete</button></form>{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<p class="empty">{% if q %}No rule matches “{{ q }}”.{% else %}No rules yet.{% endif %}</p>{% endif %}
+{% endblock %}

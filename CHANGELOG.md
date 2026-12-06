@@ -3,6 +3,17 @@
 What changed, newest first. Every improvement adds an entry here and updates the documents it
 affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md)).
 
+## 2026-12-06
+
+### Added
+- **Email domain rules, managed from the dashboard.** New misspelt domains keep turning up in hard bounces
+  (today `gemail.com`), and each one used to need a code change and a deploy. Messaging → *Email domain
+  rules* now lists them: Block (must fix) or Warn ("Did you mean …?"), with `*` for any letters
+  (`*gmail.com` catches `12gmail.com`). It suggests domains from the last 30 days of hard bounces that no
+  rule covers (one-click Block / Warn), has a "Test an address" box, and counts how often each rule caught
+  an address. The old hard-coded lists (`KNOWN_TYPOS`, `PROBABLY_MEANT`) moved into the table, plus
+  `gemail.com`. A rule that would catch a real domain like gmail.com is refused. 6 new tests.
+
 ## 2026-12-05
 
 ### Added

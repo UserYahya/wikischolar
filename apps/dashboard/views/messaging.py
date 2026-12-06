@@ -17,7 +17,10 @@ from apps.notifications.models import Channel, EmailSuppression, NotificationLog
 from apps.registration import services as registration
 
 from .. import filters
-from ..forms import ComposeForm
+from apps.registration import validators
+from apps.registration.models import EmailDomainRule
+
+from ..forms import ComposeForm, EmailDomainRuleForm
 from ._util import paginate
 
 # Recipient filter on a batch page: a delivery status, or "not_delivered" (failed + bounced).
@@ -217,6 +220,93 @@ def bounced_email_remove(request, pk):
     notify.remove_suppression(sup, request=request)
     messages.success(request, f"{sup.email} can receive email again.")
     return redirect("dashboard:bounced_emails")
+
+
+SUGGEST_DAYS = 30
+
+
+def _what_form_does(email):
+    """Plain description of what the registration form does with this address (the "Test" box)."""
+    email = email.strip().lower()
+    if "@" not in email:
+        email = f"name@{email.lstrip('@')}"
+    if fix := validators.impossible_email_domain(email):
+        return f"Blocked: the student must change it to …@{fix} (no code is sent)."
+    if fix := validators.suggest_email_domain(email):
+        return f"Asks “Did you mean …@{fix}?” (the student may keep it)."
+    return "Accepted as it is."
+
+
+def _uncovered_bounce_domains():
+    """Domains of recent hard bounces that no rule covers and that aren't a real popular provider."""
+    since = timezone.now() - timedelta(days=SUGGEST_DAYS)
+    emails = set(EmailSuppression.objects.filter(created_at__gte=since).values_list("email", flat=True))
+    emails |= set(NotificationLog.objects.filter(channel=Channel.EMAIL, status=NotificationLog.Status.BOUNCED,
+                                                 created_at__gte=since).values_list("destination", flat=True))
+    counts = {}
+    for e in emails:
+        d = e.rsplit("@", 1)[-1].lower()
+        counts[d] = counts.get(d, 0) + 1
+    rows = []
+    for d, n in counts.items():
+        if d in validators.POPULAR_DOMAINS or d.endswith("postmarkapp.com"):
+            continue
+        rule = validators.matching_rule(d)
+        if rule and rule[0] == "block":
+            continue  # already caught
+        rows.append({"domain": d, "count": n, "guess": validators.suggest_email_domain(f"x@{d}") or "gmail.com",
+                     "warned": bool(rule), "can_block": d not in validators.LEGIT_LOOKALIKES})
+    return sorted(rows, key=lambda r: (-r["count"], r["domain"]))
+
+
+@require_perm("messages.view")
+def domain_rules(request):
+    """Misspelt email domains the registration form catches: managed here, not in code."""
+    q = request.GET.get("q", "").strip().lower()
+    rules = EmailDomainRule.objects.select_related("created_by")
+    if q:
+        rules = rules.filter(Q(pattern__icontains=q) | Q(correct_to__icontains=q) | Q(note__icontains=q))
+    test = request.GET.get("test", "").strip()
+    return render(request, "dashboard/domain_rules.html", {
+        "rules": rules, "q": q, "total": EmailDomainRule.objects.count(),
+        "test": test, "test_result": _what_form_does(test) if test else "",
+        "suggestions": _uncovered_bounce_domains(), "suggest_days": SUGGEST_DAYS,
+        "can_edit": request.user.has_perm_code("messages.send"),
+    })
+
+
+@require_perm("messages.send")
+def domain_rule_edit(request, pk=None):
+    rule = EmailDomainRule.objects.filter(pk=pk).first() if pk else None
+    if pk and rule is None:
+        raise Http404
+    before = audit.snapshot(rule) if rule else None
+    initial = {k: request.GET[k] for k in ("pattern", "action", "correct_to") if request.GET.get(k)}
+    form = EmailDomainRuleForm(request.POST or None, instance=rule, initial=initial)
+    if request.method == "POST" and form.is_valid():
+        obj = form.save(commit=False)
+        if not obj.pk:
+            obj.created_by = request.user
+        obj.save()
+        audit.record("email_domain_rule.updated" if before else "email_domain_rule.created", request=request,
+                     entity=obj, before=before, after=audit.snapshot(obj))
+        messages.success(request, f"Saved: {obj.pattern}. The registration form uses it within a minute.")
+        return redirect("dashboard:domain_rules")
+    return render(request, "dashboard/domain_rule_form.html", {"form": form, "rule": rule})
+
+
+@require_POST
+@require_perm("messages.send")
+def domain_rule_delete(request, pk):
+    rule = EmailDomainRule.objects.filter(pk=pk).first()
+    if rule is None:
+        raise Http404
+    before = audit.snapshot(rule)
+    rule.delete()
+    audit.record("email_domain_rule.deleted", request=request, entity_type="email_domain_rules", entity_id=pk,
+                 before=before)
+    messages.success(request, f"Deleted the rule for {before['pattern']}.")
+    return redirect("dashboard:domain_rules")
 
 
 UNDELIVERED_STATES = {

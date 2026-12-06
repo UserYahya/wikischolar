@@ -1,0 +1,27 @@
+{% extends "dashboard/base.html" %}
+{% block title %}{% if rule %}Edit rule {{ rule.pattern }}{% else %}Add an email domain rule{% endif %}{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <p class="crumb"><a href="{% url 'dashboard:domain_rules' %}">Email domain rules</a></p>
+    <h1>{% if rule %}Edit rule: {{ rule.pattern }}{% else %}Add an email domain rule{% endif %}</h1>
+  </div>
+</header>
+<form method="post" class="edit-form" novalidate>
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  <div class="form-grid">
+    {% for f in form %}
+    <div{% if f.name == "note" %} class="span2"{% endif %}>
+      {% if f.name == "active" %}<label>{{ f }} Active (turn off to stop using it without deleting)</label>
+      {% else %}<label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% endif %}
+      {{ f.errors }}
+      {% if f.help_text %}<p class="hint">{{ f.help_text }}</p>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  <p class="hint"><strong>Block</strong>: the form refuses the address and shows the correct domain; no code is sent.
+    <strong>Warn</strong>: the form asks “Did you mean …?” and the student may keep it (for real providers like email.com).</p>
+  <div class="actions"><button class="btn primary">Save</button> <a class="link" href="{% url 'dashboard:domain_rules' %}">Cancel</a></div>
+</form>
+{% endblock %}

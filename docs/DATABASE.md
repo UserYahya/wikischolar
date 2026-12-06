@@ -247,6 +247,7 @@ Redis; its rows are disposable).
 | | `email_templates` | Super Admin wording of system emails, one row per registered key. "Reset to default" sets `is_customized=false` (no delete); changes are audited with before/after text. |
 | | `email_settings`, `sms_settings` | One row each (pk 1), plus the optional backup email service (`email_settings` pk 2, used when the main service fails to send): provider credentials entered by a Super Admin. Secrets are Fernet-encrypted and never audited; `is_active` decides whether they override the env settings. |
 | | `email_suppressions` | Addresses that hard-bounced (from the Postmark or Brevo webhook). Every later email to one is not sent (log: failed, "hard-bounced"), and the registration form refuses it. Admins remove a row with *Allow again* on Messaging → Bounced emails (audited). |
+| | `email_domain_rules` | Misspelt email domains the registration form blocks or warns about (pattern, `*` wildcard, action, correct domain, times caught), managed on Messaging → Email domain rules (audited). Seeded from the lists that used to be in code. |
 
 ## Integrity enforced by the database
 
