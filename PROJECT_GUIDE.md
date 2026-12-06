@@ -442,7 +442,7 @@ These are enforced in code **and** in the database; changes must keep them true.
 |---|---|
 | `/` | public registration form |
 | `/api/registration/email/check/?email=` | instant typo hint (GET, stores nothing) |
-| `/api/registration/email/status/?verification_id=` | did the code email bounce? `hard_bounce` / `soft_bounce` (with a plain-words message) or `waiting`; the code screen checks it a few times in the first 3 minutes (GET, stores nothing) |
+| `/api/registration/email/status/?verification_id=` | did the code email bounce? `hard_bounce` / `soft_bounce` (with a plain-words message) or `waiting`; a soft bounce also gives `tip` and `retry_after` (seconds before the same address can get a new code). The code screen checks it every 20 s for 2 min, then every minute up to 10 min, and when the page becomes visible again (GET, stores nothing) |
 | `/api/registration/email/send-otp/`, `/verify-otp/`, `/api/registration/submit/` | form JSON API (POST, CSRF) |
 | `/api/reference/districts/`, `/districts/<id>/thanas/`, `/schools/?district=&thana=&q=` (whole district, that thana first; `?thana=` alone: one thana) | lookup API |
 | `/notifications/webhook/<email|sms>/?token=` | provider delivery reports (generic JSON or Brevo transactional events) |

@@ -282,6 +282,18 @@
         তারপরও সাহায্য লাগলে ইমেইল করুন।</span></p>
     <p class="print-only" id="printNote"></p>
   </section>
+  {# Big, hard-to-miss error box (a code email that bounced, an inbox that is still full) #}
+  <div class="alert-overlay" id="alertBox" hidden>
+    <div class="alert-card" role="alertdialog" aria-modal="true" aria-labelledby="alertTitle" aria-describedby="alertText">
+      <h2 class="alert-title" id="alertTitle"><span class="alert-icon" aria-hidden="true">!</span>Error <span class="bn-inline" lang="bn">ত্রুটি</span></h2>
+      <p class="alert-text" id="alertText"></p>
+      <details class="alert-tip" id="alertTip" hidden>
+        <summary>How to free up space? <span class="bn-inline" lang="bn">কীভাবে জায়গা খালি করবেন?</span></summary>
+        <p id="alertTipText"></p>
+      </details>
+      <button type="button" class="btn primary alert-ok" id="alertOk">OK <span class="bn-inline" lang="bn">ঠিক আছে</span></button>
+    </div>
+  </div>
 </main>
 {{ bangla_messages|json_script:"bnMessages" }}
 {% endblock %}

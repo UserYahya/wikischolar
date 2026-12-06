@@ -272,6 +272,33 @@ class OtpTests(WSTestCase):
         self.assertNotIn("552", json.dumps(r))
         self.assertIn(r["message"], bangla.MESSAGES)
 
+    def test_inbox_full_waits_a_few_minutes_before_a_new_code(self):
+        from datetime import timedelta
+        from unittest import mock
+        from django.utils import timezone
+        from apps.registration import services
+        _, status = self._code_then_event({"Type": "SoftBounce", "Description": "Soft bounce",
+                                           "Details": "smtp; 552 4.2.2 The recipient's inbox is out of storage space"})
+        r = status()
+        self.assertIn(r["tip"], bangla.MESSAGES)
+        self.assertTrue(200 < r["retry_after"] <= services.INBOX_FULL_WAIT_SECONDS)
+        again = lambda email="rahim@gmail.com": self.post_json("/api/registration/email/send-otp/", {"email": email})
+        r = again()
+        self.assertEqual(r.status_code, 429)
+        self.assertEqual(r.json()["error"], "inbox_full_wait")
+        self.assertIn(r.json()["message"], bangla.MESSAGES)
+        self.assertIn("{time}", r.json()["message"])
+        self.assertGreater(r.json()["retry_after"], 0)
+        self.assertEqual(again("karim@gmail.com").status_code, 200)  # a different address isn't held up
+        later = timezone.now() + timedelta(seconds=services.INBOX_FULL_WAIT_SECONDS + 1)
+        with mock.patch("django.utils.timezone.now", return_value=later):
+            self.assertEqual(again().status_code, 200)
+
+    def test_hard_bounce_is_not_a_wait(self):
+        self._code_then_event({"Type": "HardBounce", "Description": "x", "Details": "smtp; 550 5.1.1 no"})
+        r = self.post_json("/api/registration/email/send-otp/", {"email": "rahim@gmail.com"})
+        self.assertEqual(r.json()["error"], "email_bounced")
+
     def test_isp_block_is_not_shown_and_other_ids_reveal_nothing(self):
         vid, status = self._code_then_event({"Type": "Blocked", "Description": "ISP block", "Details": "500 4.7.0"})
         self.assertEqual(status(), {"state": "waiting"})
