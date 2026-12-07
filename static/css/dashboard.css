@@ -412,3 +412,7 @@ td.nowrap { white-space: nowrap; }
 
 .toolbar a.link[aria-current] { font-weight: 600; text-decoration: none; }
 .tries { margin: 4px 0 0; padding-left: 18px; }
+
+/* Previous / next student on the student page */
+.student-nav { align-items: center; gap: .5rem; }
+.student-nav .btn[aria-disabled="true"] { opacity: .4; pointer-events: none; }

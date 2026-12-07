@@ -6,6 +6,10 @@ affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md
 ## 2026-12-07
 
 ### Added
+- **Previous / Next on the student page.** The student page (e.g. `/dashboard/students/WS-2027-007174/`)
+  has *← Previous* and *Next →* buttons with "12 of 340", and the ← and → keys do the same. They follow
+  the list you opened it from, with its filters, search and sort (carried in `?list=`). Opened directly,
+  they go through all students in the default order. "Students" goes back to that same list.
 - **Inbox full again and again: longer waits, then the bounced list.** In 24 hours 19 addresses bounced
   "inbox full" more than once (one 5 times): students waited the 4 minutes and sent again without freeing
   space. Now the wait grows with each bounce (4, 15, then 60 minutes, counted from the bounce report),
