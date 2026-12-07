@@ -281,7 +281,7 @@ class OtpTests(WSTestCase):
                                            "Details": "smtp; 552 4.2.2 The recipient's inbox is out of storage space"})
         r = status()
         self.assertIn(r["tip"], bangla.MESSAGES)
-        self.assertTrue(200 < r["retry_after"] <= services.INBOX_FULL_WAIT_SECONDS)
+        self.assertTrue(200 < r["retry_after"] <= 240)
         again = lambda email="rahim@gmail.com": self.post_json("/api/registration/email/send-otp/", {"email": email})
         r = again()
         self.assertEqual(r.status_code, 429)
@@ -290,9 +290,81 @@ class OtpTests(WSTestCase):
         self.assertIn("{time}", r.json()["message"])
         self.assertGreater(r.json()["retry_after"], 0)
         self.assertEqual(again("karim@gmail.com").status_code, 200)  # a different address isn't held up
-        later = timezone.now() + timedelta(seconds=services.INBOX_FULL_WAIT_SECONDS + 1)
+        later = timezone.now() + timedelta(seconds=241)
         with mock.patch("django.utils.timezone.now", return_value=later):
             self.assertEqual(again().status_code, 200)
+
+    def _bounce_again(self, n, email="rahim@gmail.com"):
+        """n more inbox-full bounces of codes to this address (rows as the webhook leaves them)."""
+        from apps.notifications import services as notify
+        from apps.notifications.models import NotificationLog
+        for i in range(n):
+            log = NotificationLog.objects.create(channel="email", kind="otp", destination=email, status="sent",
+                                                 provider="django-mail", provider_message_id=f"pm-x{i}-{n}")
+            notify.apply_delivery_event("email", *notify.normalize_event({
+                "RecordType": "Bounce", "MessageID": log.provider_message_id, "Type": "SoftBounce",
+                "Description": "Soft bounce", "Details": "552 4.2.2 inbox out of storage space"}))
+
+    def test_each_inbox_full_bounce_waits_longer(self):
+        _, status = self._code_then_event({"Type": "SoftBounce", "Description": "x", "Details": "552 full"})
+        self.assertTrue(200 < status()["retry_after"] <= 240)
+        self._bounce_again(1)  # 2nd bounce: 15 minutes, and the stronger message
+        r = status()
+        self.assertTrue(14 * 60 < r["retry_after"] <= 15 * 60)
+        self.assertIn("still full", r["message"])
+        self.assertIn(r["message"], bangla.MESSAGES)
+        send = self.post_json("/api/registration/email/send-otp/", {"email": "rahim@gmail.com"}).json()
+        self.assertEqual(send["error"], "inbox_still_full_wait")
+        self.assertIn(send["message"], bangla.MESSAGES)
+        self._bounce_again(1)  # 3rd: an hour
+        self.assertTrue(59 * 60 < status()["retry_after"] <= 60 * 60)
+
+    def test_waits_are_dashboard_settings(self):
+        from apps.notifications.models import InboxFullSettings
+        InboxFullSettings.objects.create(pk=1, first_wait_minutes=2)
+        _, status = self._code_then_event({"Type": "SoftBounce", "Description": "x", "Details": "552 full"})
+        self.assertTrue(100 < status()["retry_after"] <= 120)
+
+    def test_fifth_inbox_full_bounce_puts_the_address_on_the_bounced_list(self):
+        from apps.core.models import AuditLog
+        from apps.notifications.models import EmailSuppression
+        _, status = self._code_then_event({"Type": "SoftBounce", "Description": "x", "Details": "552 full"})
+        self._bounce_again(3)
+        self.assertFalse(EmailSuppression.objects.exists())
+        self._bounce_again(1)
+        sup = EmailSuppression.objects.get(email="rahim@gmail.com")
+        self.assertTrue(sup.reason.startswith("Inbox full: 5 codes or emails bounced"))
+        self.assertEqual(sup.provider, "inbox-full")
+        self.assertTrue(AuditLog.objects.filter(action="messages.suppression_inbox_full").exists())
+        r = status()
+        self.assertEqual((r["state"], r["retry_after"]), ("soft_bounce", 0))
+        self.assertIn("stopped sending", r["message"])
+        self.assertIn(r["message"], bangla.MESSAGES)
+        send = self.post_json("/api/registration/email/send-otp/", {"email": "rahim@gmail.com"})
+        self.assertEqual((send.status_code, send.json()["error"]), (409, "inbox_full_blocked"))
+        self.assertIn(send.json()["message"], bangla.MESSAGES)
+
+    def test_inbox_full_list_can_be_switched_off(self):
+        from apps.notifications.models import EmailSuppression, InboxFullSettings
+        InboxFullSettings.objects.create(pk=1, block_after=0)
+        self._code_then_event({"Type": "SoftBounce", "Description": "x", "Details": "552 full"})
+        self._bounce_again(6)
+        self.assertFalse(EmailSuppression.objects.exists())
+
+    def test_inbox_full_settings_on_the_bounced_page(self):
+        from apps.core.models import AuditLog
+        from apps.notifications.models import InboxFullSettings
+        url = "/dashboard/messages/bounced/"
+        data = {"first_wait_minutes": 5, "second_wait_minutes": 20, "later_wait_minutes": 90, "block_after": 4,
+                "within_hours": 48}
+        self.client.force_login(self.viewer)
+        self.client.post(url, data)
+        self.assertEqual(InboxFullSettings.current().first_wait_minutes, 4)  # can't change it
+        self.client.force_login(self.super)
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertEqual(InboxFullSettings.current().audit_view(), data)
+        self.assertTrue(AuditLog.objects.filter(action="messages.inbox_full_settings_changed").exists())
+        self.assertEqual(self.client.post(url, {**data, "first_wait_minutes": 0}).status_code, 200)  # refused
 
     def test_hard_bounce_is_not_a_wait(self):
         self._code_then_event({"Type": "HardBounce", "Description": "x", "Details": "smtp; 550 5.1.1 no"})

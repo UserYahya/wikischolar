@@ -260,6 +260,38 @@ class EmailCooldownSettings(models.Model):
                                               "all_providers_at", "all_blocks")}
 
 
+class InboxFullSettings(models.Model):
+    """What happens after "inbox full" bounces (Postmark SoftBounce) to the same address: how long the
+    registration form waits before the next code, and after how many bounces the address goes on the
+    bounced list. One row, pk=1, edited on Dashboard -> Bounced emails."""
+    first_wait_minutes = models.PositiveSmallIntegerField(default=4)
+    second_wait_minutes = models.PositiveSmallIntegerField(default=15)
+    later_wait_minutes = models.PositiveSmallIntegerField(default=60)
+    block_after = models.PositiveSmallIntegerField(default=5)  # 0 = never put on the bounced list
+    within_hours = models.PositiveSmallIntegerField(default=24)  # bounces older than this don't count
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                   related_name="+")
+    updated_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "inbox_full_settings"
+
+    @classmethod
+    def current(cls):
+        return cls.objects.filter(pk=1).first() or cls(pk=1)
+
+    def wait_minutes(self, bounces):
+        """The wait after the `bounces`-th inbox-full bounce (1, 2, 3 or more)."""
+        if bounces <= 0:
+            return 0
+        return (self.first_wait_minutes, self.second_wait_minutes)[bounces - 1] if bounces <= 2 \
+            else self.later_wait_minutes
+
+    def audit_view(self):
+        return {f: getattr(self, f) for f in ("first_wait_minutes", "second_wait_minutes", "later_wait_minutes",
+                                              "block_after", "within_hours")}
+
+
 class SmsSettings(models.Model):
     """SMS gateway credentials, managed by Super Admins on Dashboard -> Email & SMS settings (one row, pk=1).
     When active, every SMS uses it instead of the NOTIFY_SMS_PROVIDER env setting."""

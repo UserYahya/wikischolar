@@ -6,6 +6,12 @@ affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md
 ## 2026-12-07
 
 ### Added
+- **Inbox full again and again: longer waits, then the bounced list.** In 24 hours 19 addresses bounced
+  "inbox full" more than once (one 5 times): students waited the 4 minutes and sent again without freeing
+  space. Now the wait grows with each bounce (4, 15, then 60 minutes, counted from the bounce report),
+  the 2nd bounce says "still full… use a different email address", and after 5 bounces within 24 hours
+  the address is added to Bounced emails with the reason and the form asks for a different address
+  (English and Bangla). All numbers are settings on Dashboard → Bounced emails (audited). 5 new tests.
 - **Postmark cooldown after repeated ISP blocks.** On 7 Dec Gmail blocked 69 codes between 12:56 and
   14:27 (in the 14:00 hour all 29 Gmail codes), because a block arrives by webhook after Postmark
   accepted the email and new codes kept going to Postmark. Now 5 blocks from one provider within 10

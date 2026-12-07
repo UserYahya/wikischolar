@@ -525,10 +525,18 @@ def apply_delivery_event(channel, provider_message_id, status, error=""):
         for log in logs:  # a hard bounce: never send to this address again (until an admin removes it)
             EmailSuppression.objects.get_or_create(email=log.destination.strip().lower(), defaults={
                 "reason": error[:500], "provider": log.provider, "notification": log})
+    full = []
+    if status == "failed" and channel == Channel.EMAIL and error.startswith("SoftBounce:"):
+        full = sorted({log.destination.strip().lower() for log in logs})
     blocked = []
     if status == "failed" and channel == Channel.EMAIL and error.startswith("Blocked:"):
         blocked = list(logs.filter(provider="django-mail"))  # sent by the main service, not the backup
     count = logs.update(status=mapping[status], error=error[:500], status_updated_at=timezone.now())
+    for email in full:  # the same inbox full again and again: stop sending to it (inbox_full_check)
+        try:
+            inbox_full_check(email)
+        except Exception:
+            logger.exception("Inbox full: could not check the bounces of %s", email)
     if blocked:
         from . import failover
         for log in blocked:  # many blocks in a short time: the main service cools down (failover.note_block)
@@ -537,6 +545,44 @@ def apply_delivery_event(channel, provider_message_id, status, error=""):
             except Exception:
                 logger.exception("Email cooldown: could not count the block of log %s", log.pk)
     return count
+
+
+INBOX_FULL_REASON = "Inbox full"  # the start of EmailSuppression.reason for an address added by inbox_full_check
+
+
+def inbox_full_bounces(email, hours=None):
+    """The "inbox full" bounces (Postmark SoftBounce) of emails to this address within the counting
+    time (InboxFullSettings.within_hours), oldest first."""
+    from datetime import timedelta
+
+    from .models import InboxFullSettings
+    hours = hours or InboxFullSettings.current().within_hours
+    return list(NotificationLog.objects.filter(
+        channel=Channel.EMAIL, destination__iexact=email.strip(), status=NotificationLog.Status.FAILED,
+        error__startswith="SoftBounce:", created_at__gte=timezone.now() - timedelta(hours=hours))
+        .order_by("created_at"))
+
+
+def inbox_full_check(email):
+    """After `block_after` inbox-full bounces the address goes on the bounced list (nothing more is sent
+    to it until an admin removes it), with the reason. Returns the new EmailSuppression or None."""
+    from .models import InboxFullSettings
+    rule = InboxFullSettings.current()
+    if not rule.block_after:
+        return None
+    bounces = inbox_full_bounces(email, rule.within_hours)
+    if len(bounces) < rule.block_after:
+        return None
+    first, last = timezone.localtime(bounces[0].created_at), timezone.localtime(bounces[-1].created_at)
+    reason = (f"{INBOX_FULL_REASON}: {len(bounces)} codes or emails bounced because the inbox was full "
+              f"({first:%d %b %H:%M}–{last:%H:%M}). Added automatically after {rule.block_after} such bounces "
+              f"within {rule.within_hours} hours. Remove it when the student says the inbox has space again.")
+    sup, created = EmailSuppression.objects.get_or_create(email=email.strip().lower(), defaults={
+        "reason": reason, "provider": "inbox-full", "notification": bounces[-1]})
+    if created:
+        audit.record("messages.suppression_inbox_full", entity=sup, actor_type="system",
+                     meta={"email": sup.email, "bounces": len(bounces)})
+    return sup if created else None
 
 
 def remove_suppression(sup, *, request):

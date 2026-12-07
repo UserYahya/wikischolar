@@ -523,7 +523,10 @@
         { email, confirm_typo: state.typoConfirmed, turnstile_token: tsToken });
       if (data.typo_suggestion) { showTypo(data, { fromSend: true }); return; }  // token not used yet
       if (tsBox) resetTurnstile();  // the server has used this token
-      if (data.error === "inbox_full_wait") { inboxFullWait(email, data.retry_after, data.message, data.tip); return; }
+      if (data.error === "inbox_full_wait" || data.error === "inbox_still_full_wait") {
+        inboxFullWait(email, data.retry_after, data.message, data.tip); return;
+      }
+      if (data.error === "inbox_full_blocked") { setError("email", data.message); showAlert(data.message); return; }
       if (!ok) { setError(data.error === "security_check" ? "turnstile" : "email", data.message || MSG.network); return; }
       state.verificationId = data.verification_id;
       state.sentEmail = email;
