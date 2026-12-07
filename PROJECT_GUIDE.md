@@ -327,6 +327,16 @@ Analytics) will plug into the same app.
     only (`retry_blocked_codes`): within 15 minutes of the block, once, only if it is still the
     address's newest code and has more than 2 minutes left. The open form keeps working, and the main
     service is not rested for it.
+  * **Cooldown after repeated blocks:** when one receiving provider (Gmail, Yahoo, Outlook / Hotmail,
+    or any other domain) blocks 5 emails of the main service within 10 minutes, emails to that
+    provider go only through the backup for 30 minutes; other providers keep the main service. When 2
+    providers are cooling down at once, or 8 blocks from any providers arrive within 10 minutes, every
+    email skips the main service. Afterwards the main service is used again; only blocks of emails
+    created after a cooldown ended count, so late reports never extend or restart one. If the backup
+    fails during a cooldown the main service is still tried and the page shows "Both services are
+    failing". All numbers are set in *Cooldown after repeated blocks* (`email_cooldown_settings`), with
+    *End now* per cooldown; nothing happens without a backup. Code: `failover.note_block` (called from
+    the webhook), `failover.cooling_for` (used when sending).
   * **Visibility:** a notice on this page and on the Overview while the main service is failing
     (its last answer, when it is tried again, *Try the main service again now*); saving the main
     settings also ends the rest. Each service has its own *Send test* button; tests never fail over.

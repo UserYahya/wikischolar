@@ -3,6 +3,16 @@
 What changed, newest first. Every improvement adds an entry here and updates the documents it
 affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md)).
 
+## 2026-12-07
+
+### Added
+- **Postmark cooldown after repeated ISP blocks.** On 7 Dec Gmail blocked 69 codes between 12:56 and
+  14:27 (in the 14:00 hour all 29 Gmail codes), because a block arrives by webhook after Postmark
+  accepted the email and new codes kept going to Postmark. Now 5 blocks from one provider within 10
+  minutes send that provider's emails through the backup only for 30 minutes; 2 providers at once, or 8
+  blocks in all, cool down Postmark for everyone. Late reports don't count, the cycle repeats, and the
+  numbers, status and *End now* are on Email & SMS settings (audited). 13 new tests.
+
 ## 2026-12-06
 
 ### Added

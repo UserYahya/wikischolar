@@ -179,6 +179,54 @@
   </form>
 </section>
 
+<h2 id="cooldown" class="section-head">Cooldown after repeated blocks</h2>
+<p class="lede">Sometimes the receiving server (most often Gmail) blocks emails a moment after the main service sent them
+  (“Blocked from this ISP”). Each blocked verification code is sent again through the backup, but new codes keep going to
+  the main service. When the blocks pile up, the main service is skipped for that provider for a while.</p>
+<ul class="plain hint">
+  <li>When one provider (Gmail, Yahoo, Outlook / Hotmail, or any other domain) blocks
+    <strong>{{ cooldown_cfg.blocks }}</strong> emails within <strong>{{ cooldown_cfg.window_minutes }}</strong> minutes,
+    emails to that provider go only through the backup for <strong>{{ cooldown_cfg.cooldown_minutes }}</strong> minutes.
+    Other providers keep using the main service.</li>
+  <li>When {{ cooldown_cfg.all_providers_at }} providers are cooling down at once, or {{ cooldown_cfg.all_blocks }} blocks
+    from any providers arrive within the same time, every email skips the main service.</li>
+  <li>When the cooldown ends the main service is used again. Blocks reported late for emails sent before the end don't count.</li>
+  <li>If the backup fails too, the main service is still tried for that email. Nothing happens without a backup service.</li>
+</ul>
+{% if not failover.backup %}<p class="notice">The backup service is off, so no cooldown can start.</p>{% endif %}
+{% if failover.cooldowns %}
+<div class="notice" role="status" id="cooldownStatus">
+  {% for c in failover.cooldowns %}
+  <div class="row">
+    {% if c.active %}
+    <p><strong>{{ c.name }}: backup only until {{ c.until|date:"H:i" }}</strong>
+      ({{ c.blocks }} block{{ c.blocks|pluralize }} {{ c.first_at|date:"H:i" }}–{{ c.at|date:"H:i" }}).</p>
+    <form method="post">{% csrf_token %}<input type="hidden" name="op" value="cooldown_end">
+      <input type="hidden" name="group" value="{{ c.group }}"><button class="btn">End now</button></form>
+    {% else %}
+    <p class="muted">{{ c.name }}: cooled down {{ c.at|date:"j M H:i" }}–{{ c.until|date:"H:i" }}{% if c.ended_at %} (ended by hand){% endif %}
+      after {{ c.blocks }} block{{ c.blocks|pluralize }}.</p>
+    {% endif %}
+  </div>
+  {% if c.backup_failed_at %}<p class="error-box">Both services are failing for {{ c.name }}: the backup also failed
+    at {{ c.backup_failed_at|date:"H:i" }}. Check the backup service.</p>{% endif %}
+  {% endfor %}
+</div>
+{% endif %}
+<form method="post" class="edit-form" id="cooldownSettings" novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="op" value="cooldown_save">
+  {% if cooldown_form.errors %}<p class="error-box">Fix the highlighted cooldown settings.</p>{% endif %}
+  <div class="form-grid">
+    <div class="span2"><label class="inline">{{ cooldown_form.enabled }} {{ cooldown_form.enabled.label }}</label></div>
+    {% for f in cooldown_form %}{% if f.name != "enabled" %}
+    <div><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% if f.help_text %}<small class="hint">{{ f.help_text }}</small>{% endif %}{{ f.errors }}</div>
+    {% endif %}{% endfor %}
+  </div>
+  <div class="row"><button class="btn primary">Save cooldown settings</button>
+    {% if cooldown_cfg.updated_by %}<span class="muted">Last changed {{ cooldown_cfg.updated_at|date:"j M Y H:i" }} by {{ cooldown_cfg.updated_by.full_name }}</span>{% endif %}</div>
+</form>
+
 <h2 id="sms" class="section-head">SMS (MiM SMS)</h2>
 <p class="lede">Used for bulk SMS from <em>Messages</em>.
   {% if sms_cfg and sms_cfg.is_active %}<span class="tag ok">Active: {{ sms_cfg.get_provider_display }}</span>

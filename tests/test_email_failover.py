@@ -438,7 +438,7 @@ class OldBehaviourTests(WSTestCase):
         self.assertEqual(len(mail.outbox), 1)
         log = NotificationLog.objects.get(kind="otp")
         self.assertEqual((log.status, log.provider), ("sent", "django-mail"))
-        self.assertEqual(notify.email_backup_status(), {"backup": None, "failure": None})
+        self.assertEqual(notify.email_backup_status(), {"backup": None, "failure": None, "cooldowns": [], "cooling": []})
 
 
 class PostmarkAndBounceWithBackupTests(WSTestCase):

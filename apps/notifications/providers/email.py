@@ -85,7 +85,10 @@ class DjangoMailProvider(Provider):
             return result, exc
 
         resting, failure_on_record = failover.look()
-        if not resting:
+        # Receiving servers keep blocking the main service's emails to this address's provider (see
+        # failover.note_block): the backup goes first, like while the main service rests.
+        cooldown = None if resting else failover.cooling_for(destination)
+        if not resting and not cooldown:
             result, exc = send_main()
             if result.ok:
                 if failure_on_record:  # it works again: note the recovery
@@ -101,9 +104,11 @@ class DjangoMailProvider(Provider):
 
         # The main service failed a short while ago and is resting: the backup goes first. If the
         # backup fails too, the main service is still tried as the last resort (it may work again).
-        result, _ = send_backup()
+        result, backup_exc = send_backup()
         if result.ok:
             return result
+        if cooldown and not _about_the_address(backup_exc):
+            failover.backup_failed(cooldown["group"])
         logger.warning("Backup email service failed (%s); trying the main service", result.error)
         last, exc = send_main()
         if last.ok:
