@@ -3,11 +3,18 @@
 {% block content %}
 <header class="page-head">
   <div>
-    <p class="crumb"><a href="{% url 'dashboard:students' %}">Students</a></p>
+    <p class="crumb"><a href="{% url 'dashboard:students' %}{% if nav.list %}?{{ nav.list }}{% endif %}">Students</a></p>
     <h1><span class="wsid">{{ s.wikischolar_id }}</span> {{ s.student_name }}</h1>
     {% if s.is_deleted %}<p class="notice">Archived {{ s.deleted_at|date:"j M Y H:i" }} by {{ s.deleted_by.email }}.</p>{% endif %}
   </div>
   <div class="row">
+    {% if nav.pos %}<nav class="student-nav row" aria-label="Previous and next student">
+      {% if nav.prev %}<a class="btn" id="prevStudent" rel="prev" href="{% url 'dashboard:student' nav.prev %}{% if nav.list %}?list={{ nav.list|urlencode }}{% endif %}" title="Previous student ({{ nav.prev }}) · ← key">← Previous</a>
+      {% else %}<span class="btn" aria-disabled="true">← Previous</span>{% endif %}
+      <span class="muted nowrap">{{ nav.pos }} of {{ nav.total }}</span>
+      {% if nav.next %}<a class="btn" id="nextStudent" rel="next" href="{% url 'dashboard:student' nav.next %}{% if nav.list %}?list={{ nav.list|urlencode }}{% endif %}" title="Next student ({{ nav.next }}) · → key">Next →</a>
+      {% else %}<span class="btn" aria-disabled="true">Next →</span>{% endif %}
+    </nav>{% endif %}
     {% if s.is_deleted %}{% if can_delete %}
       <form method="post" action="{% url 'dashboard:student_restore' s.wikischolar_id %}">{% csrf_token %}<button class="btn primary">Restore</button></form>{% endif %}
     {% elif can_edit %}
@@ -89,3 +96,11 @@
 </section>
 {% endif %}
 {% endblock %}
+{% block scripts %}<script>
+// ← and → open the previous / next student (not while typing in a field)
+document.addEventListener("keydown", (e) => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.target.closest("input, textarea, select, [contenteditable]")) return;
+  const link = document.getElementById(e.key === "ArrowLeft" ? "prevStudent" : e.key === "ArrowRight" ? "nextStudent" : "");
+  if (link) link.click();
+});
+</script>{% endblock %}

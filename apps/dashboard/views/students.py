@@ -2,7 +2,7 @@ import csv
 
 from django.contrib import messages
 from django.db import OperationalError
-from django.http import StreamingHttpResponse
+from django.http import QueryDict, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
@@ -122,6 +122,24 @@ def student_export(request):
     return resp
 
 
+def _neighbours(request, wsid):
+    """Previous / next student in the list the admin came from (`?list=` carries that list's filters and
+    sort; without it, all students in the default order): {"prev", "next", "pos", "total", "list"}."""
+    list_qs = request.GET.get("list", "")
+    p = filters.params_from(QueryDict(list_qs))
+    try:
+        with advanced.time_limit(bool(p["adv"])):
+            ids = list(filters.apply(p).values_list("wikischolar_id", flat=True))
+    except OperationalError:
+        return None
+    try:
+        i = ids.index(wsid)
+    except ValueError:
+        return {"list": list_qs, "pos": None}  # not in that list (e.g. archived, or edited out of the filter)
+    return {"list": list_qs, "pos": i + 1, "total": len(ids),
+            "prev": ids[i - 1] if i > 0 else None, "next": ids[i + 1] if i + 1 < len(ids) else None}
+
+
 @require_perm("students.view")
 def student_detail(request, wsid):
     student = get_object_or_404(Student.all_objects.select_related("district__region", "thana", "school"),
@@ -129,7 +147,7 @@ def student_detail(request, wsid):
     audit.record("student.viewed", request=request, entity=student)
     history = student.edit_history.select_related("changed_by")[:200]
     return render(request, "dashboard/student_detail.html", {
-        "s": student, "history": history,
+        "s": student, "history": history, "nav": _neighbours(request, wsid),
         "notifications": student.notifications.select_related("email_batch", "sms_batch")[:100],
         "audit": AuditLog.objects.filter(entity_type="students", entity_id=wsid).select_related("actor")[:50],
         "verification": student.email_verifications.first(),
