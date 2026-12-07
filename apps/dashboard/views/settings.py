@@ -8,9 +8,10 @@ from django.utils import timezone
 from apps.core import audit
 from apps.core.permissions import require_perm
 from apps.notifications import services as notify
-from apps.notifications.models import EmailSettings, SmsSettings
+from apps.notifications import failover
+from apps.notifications.models import EmailCooldownSettings, EmailSettings, SmsSettings
 
-from ..forms import (BackupEmailSettingsForm, EmailSettingsForm, SmsSettingsForm, SystemEmailForm, TestEmailForm,
+from ..forms import (BackupEmailSettingsForm, EmailCooldownForm, EmailSettingsForm, SmsSettingsForm, SystemEmailForm, TestEmailForm,
                      TestSmsForm)
 
 
@@ -49,6 +50,10 @@ def email_settings(request):
                                           prefix="backup")
     backup_test_form = TestEmailForm(request.POST if op == "backup_test" else None, prefix="backup_test",
                                      initial={"to": request.user.email})
+    cooldown_cfg = EmailCooldownSettings.current()
+    cooldown_before = cooldown_cfg.audit_view()
+    cooldown_form = EmailCooldownForm(request.POST if op == "cooldown_save" else None, instance=cooldown_cfg,
+                                      prefix="cooldown")
     sms_form = SmsSettingsForm(request.POST if op == "sms_save" else None, instance=sms_cfg)
     sms_test_form = TestSmsForm(request.POST if op == "sms_test" else None)
 
@@ -102,6 +107,24 @@ def email_settings(request):
         messages.success(request, "The main email service will be tried first again from now on.")
         return redirect("dashboard:email_settings")
 
+    # ---- cooldown after repeated blocks by receiving servers ----
+    if op == "cooldown_save" and cooldown_form.is_valid():
+        obj = cooldown_form.save(commit=False)
+        obj.updated_by, obj.updated_at = request.user, timezone.now()
+        obj.save()
+        audit.record("settings.email_cooldown_changed", request=request, entity=obj, before=cooldown_before,
+                     after=obj.audit_view())
+        messages.success(request, "Cooldown settings saved.")
+        return redirect(reverse("dashboard:email_settings") + "#cooldown")
+    if op == "cooldown_end":
+        group = request.POST.get("group", "")
+        if any(c["group"] == group and c["active"] for c in failover.cooldowns()):
+            failover.end_cooldown(group)
+            audit.record("settings.email_cooldown_ended", request=request, entity_type="email_settings",
+                         entity_id=group, meta={"provider": failover.group_name(group)})
+            messages.success(request, f"Cooldown ended: {failover.group_name(group)} uses the main service again.")
+        return redirect(reverse("dashboard:email_settings") + "#cooldown")
+
     # ---- SMS ----
     if op == "sms_save" and sms_form.is_valid():
         obj = _save(request, sms_form, sms_before, "settings.sms_updated", "api_key")
@@ -137,6 +160,7 @@ def email_settings(request):
         "backup_form": backup_form, "backup_test_form": backup_test_form,
         "backup_cfg": backup_cfg if backup_saved else None, "failover": notify.email_backup_status(),
         "rest_minutes": settings.WIKISCHOLAR["EMAIL_FAILOVER_REST_MINUTES"],
+        "cooldown_form": cooldown_form, "cooldown_cfg": cooldown_cfg,
         "sms_form": sms_form, "sms_test_form": sms_test_form, "sms_cfg": sms_cfg if sms_saved else None,
         "sms": notify.sms_delivery(),
     })

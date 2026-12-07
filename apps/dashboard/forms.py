@@ -6,7 +6,7 @@ from django.contrib.auth.password_validation import validate_password
 from apps.core.models import Admin, Role
 from apps.core.utils import english_text
 from apps.notifications import services as notify
-from apps.notifications.models import Channel, EmailSettings, SmsSettings
+from apps.notifications.models import Channel, EmailCooldownSettings, EmailSettings, SmsSettings
 from apps.reference.models import Region, School
 from apps.registration.forms import StudentCoreFields
 from apps.registration.validators import normalize_phone, validate_phone
@@ -156,6 +156,33 @@ class EmailSettingsForm(forms.ModelForm):
         if commit:
             obj.save()
         return obj
+
+
+class EmailCooldownForm(forms.ModelForm):
+    """When receiving servers keep blocking the main email service: how many blocks, in what time,
+    and for how long the backup then takes over (EmailCooldownSettings, failover.note_block)."""
+
+    class Meta:
+        model = EmailCooldownSettings
+        fields = ["enabled", "blocks", "window_minutes", "cooldown_minutes", "all_providers_at", "all_blocks"]
+        labels = {"enabled": "Cool down the main service when receiving servers keep blocking it",
+                  "blocks": "Blocks", "window_minutes": "Within (minutes)", "cooldown_minutes": "Cooldown (minutes)",
+                  "all_providers_at": "Providers cooling down at once",
+                  "all_blocks": "Blocks from all providers together"}
+        help_texts = {"all_providers_at": "When this many providers (e.g. Gmail and Yahoo) are cooling down at "
+                                          "the same time, every email skips the main service.",
+                      "all_blocks": "Or when this many blocks from any providers arrive within the same time."}
+
+    LIMITS = {"blocks": (1, 100), "window_minutes": (1, 240), "cooldown_minutes": (1, 1440),
+              "all_providers_at": (1, 20), "all_blocks": (1, 500)}
+
+    def clean(self):
+        data = super().clean()
+        for name, (low, high) in self.LIMITS.items():
+            value = data.get(name)
+            if value is not None and not low <= value <= high:
+                self.add_error(name, f"Enter a number from {low} to {high}.")
+        return data
 
 
 class BackupEmailSettingsForm(EmailSettingsForm):

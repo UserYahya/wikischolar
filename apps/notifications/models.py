@@ -234,6 +234,32 @@ class EmailSettings(models.Model):
         return view
 
 
+class EmailCooldownSettings(models.Model):
+    """When the receiving servers (e.g. Gmail) keep blocking what the main email service sends, the main
+    service is skipped for a while and emails go through the backup (failover.note_block). One row, pk=1,
+    edited by Super Admins on Dashboard -> Email & SMS settings."""
+    enabled = models.BooleanField(default=True)
+    blocks = models.PositiveSmallIntegerField(default=5)
+    window_minutes = models.PositiveSmallIntegerField(default=10)
+    cooldown_minutes = models.PositiveSmallIntegerField(default=30)
+    all_providers_at = models.PositiveSmallIntegerField(default=2)
+    all_blocks = models.PositiveSmallIntegerField(default=8)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                   related_name="+")
+    updated_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "email_cooldown_settings"
+
+    @classmethod
+    def current(cls):
+        return cls.objects.filter(pk=1).first() or cls(pk=1)
+
+    def audit_view(self):
+        return {f: getattr(self, f) for f in ("enabled", "blocks", "window_minutes", "cooldown_minutes",
+                                              "all_providers_at", "all_blocks")}
+
+
 class SmsSettings(models.Model):
     """SMS gateway credentials, managed by Super Admins on Dashboard -> Email & SMS settings (one row, pk=1).
     When active, every SMS uses it instead of the NOTIFY_SMS_PROVIDER env setting."""

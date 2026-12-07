@@ -6,6 +6,7 @@ one message) is recorded on that log row and never raised to the caller, so
 an SMS outage cannot break email delivery or registration.
 """
 import hmac
+import logging
 import re
 import time
 from dataclasses import dataclass, field
@@ -21,6 +22,8 @@ from apps.core import audit, ids
 from . import html_email
 from .models import (Channel, EmailBatch, EmailSettings, EmailSuppression, EmailTemplate, NotificationLog, SmsBatch,
                      SmsSettings)
+
+logger = logging.getLogger("apps.notifications.email")
 
 _providers = {}
 
@@ -288,7 +291,9 @@ def email_backup_status():
     Failures are only tracked while a backup service is switched on."""
     from . import failover
     backup = EmailSettings.backup()
-    return {"backup": backup, "failure": failover.status() if backup else None}
+    cooldowns = failover.cooldowns() if backup else []
+    return {"backup": backup, "failure": failover.status() if backup else None, "cooldowns": cooldowns,
+            "cooling": [c for c in cooldowns if c["active"]]}
 
 
 def sms_delivery():
@@ -520,7 +525,18 @@ def apply_delivery_event(channel, provider_message_id, status, error=""):
         for log in logs:  # a hard bounce: never send to this address again (until an admin removes it)
             EmailSuppression.objects.get_or_create(email=log.destination.strip().lower(), defaults={
                 "reason": error[:500], "provider": log.provider, "notification": log})
-    return logs.update(status=mapping[status], error=error[:500], status_updated_at=timezone.now())
+    blocked = []
+    if status == "failed" and channel == Channel.EMAIL and error.startswith("Blocked:"):
+        blocked = list(logs.filter(provider="django-mail"))  # sent by the main service, not the backup
+    count = logs.update(status=mapping[status], error=error[:500], status_updated_at=timezone.now())
+    if blocked:
+        from . import failover
+        for log in blocked:  # many blocks in a short time: the main service cools down (failover.note_block)
+            try:
+                failover.note_block(log)
+            except Exception:
+                logger.exception("Email cooldown: could not count the block of log %s", log.pk)
+    return count
 
 
 def remove_suppression(sup, *, request):
