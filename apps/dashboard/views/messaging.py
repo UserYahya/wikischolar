@@ -13,14 +13,14 @@ from django.views.decorators.http import require_POST
 from apps.core import audit
 from apps.core.permissions import require_perm
 from apps.notifications import services as notify
-from apps.notifications.models import Channel, EmailSuppression, NotificationLog
+from apps.notifications.models import Channel, EmailSuppression, InboxFullSettings, NotificationLog
 from apps.registration import services as registration
 
 from .. import filters
 from apps.registration import validators
 from apps.registration.models import EmailDomainRule
 
-from ..forms import ComposeForm, EmailDomainRuleForm
+from ..forms import ComposeForm, EmailDomainRuleForm, InboxFullForm
 from ._util import paginate
 
 # Recipient filter on a batch page: a delivery status, or "not_delivered" (failed + bounced).
@@ -205,9 +205,22 @@ def bounced_emails(request):
     if q:
         rows = rows.filter(Q(email__icontains=q) | Q(notification__wikischolar_id__iexact=q))
     page, qstring = paginate(request, rows, 100)
+    can_change = request.user.has_perm_code("messages.send")
+    rule = InboxFullSettings.current()
+    before = rule.audit_view()
+    form = InboxFullForm(request.POST if request.method == "POST" and can_change else None, instance=rule)
+    if form.is_bound and form.is_valid():
+        obj = form.save(commit=False)
+        obj.updated_by, obj.updated_at = request.user, timezone.now()
+        obj.save()
+        audit.record("messages.inbox_full_settings_changed", request=request, entity=obj, before=before,
+                     after=obj.audit_view())
+        messages.success(request, "Inbox-full settings saved.")
+        return redirect(reverse("dashboard:bounced_emails") + "#inboxFull")
     return render(request, "dashboard/bounced_emails.html", {
         "page": page, "qstring": qstring, "q": q, "total": EmailSuppression.objects.count(),
-        "can_remove": request.user.has_perm_code("messages.send"),
+        "can_remove": can_change, "inbox_form": form, "inbox_rule": rule,
+        "inbox_full_reason": notify.INBOX_FULL_REASON,
     })
 
 

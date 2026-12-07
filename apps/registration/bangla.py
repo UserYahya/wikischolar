@@ -60,6 +60,12 @@ MESSAGES = {
         "জিমেইল খুলে অপ্রয়োজনীয় পুরোনো ইমেইল মুছে ফেলুন, তারপর ট্র্যাশ খালি করুন। গুগল ফটোসে রাখা ছবি ও ভিডিওও একই জায়গা নেয়, তাই সেখান থেকে কিছু মুছলেও জায়গা হবে।",
     "Your inbox was full a moment ago. Please delete some emails, then try again in {time}. Or use a different email address.":
         "একটু আগে আপনার ইনবক্স ভরা ছিল। কিছু ইমেইল মুছে ফেলুন, তারপর {time} পরে আবার চেষ্টা করুন। অথবা অন্য একটি ইমেইল ঠিকানা ব্যবহার করুন।",
+    "Your inbox is still full. Please use a different email address now. Or delete emails, empty the Trash, then try again in {time}.":
+        "আপনার ইনবক্স এখনও ভরা। এখনই অন্য একটি ইমেইল ঠিকানা ব্যবহার করুন। অথবা ইমেইল মুছে ট্র্যাশ খালি করুন, তারপর {time} পরে আবার চেষ্টা করুন।",
+    "Your email inbox is still full, so our code could not reach you again. Please use a different email address. Or delete emails, empty the Trash, then try again later.":
+        "আপনার ইমেইলের ইনবক্স এখনও ভরা, তাই আমাদের কোড আবারও আপনার কাছে পৌঁছায়নি। অন্য একটি ইমেইল ঠিকানা ব্যবহার করুন। অথবা ইমেইল মুছে ট্র্যাশ খালি করুন, তারপর পরে আবার চেষ্টা করুন।",
+    "Your inbox was full every time we sent you a code, so we have stopped sending to this address. Please use a different email address.":
+        "যতবার আমরা কোড পাঠিয়েছি, প্রতিবারই আপনার ইনবক্স ভরা ছিল, তাই এই ঠিকানায় আর পাঠানো হচ্ছে না। অন্য একটি ইমেইল ঠিকানা ব্যবহার করুন।",
     "Send verification code": "যাচাই কোড পাঠান",
     "How to free up space?": "কীভাবে জায়গা খালি করবেন?",
     "Error": "ত্রুটি",

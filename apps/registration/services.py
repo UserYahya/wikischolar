@@ -114,21 +114,24 @@ CODE_BOUNCE_MESSAGES = {
 }
 INBOX_FULL_TIP = ("Open Gmail, delete old emails you don't need, then empty the Trash. Your photos and videos in "
                   "Google Photos use the same space, so deleting some of them also helps.")
-# After an inbox-full bounce the same address waits this long before a new code: students were
-# pressing "send" again straight away, and the full inbox bounced it again (up to 7 times).
-INBOX_FULL_WAIT_SECONDS = 240
+# After an inbox-full bounce the same address waits before a new code: students were pressing "send"
+# again straight away, and the full inbox bounced it again (up to 7 times). Each further bounce waits
+# longer (4, 15, then 60 minutes by default), counted from the bounce report; after 5 the address goes
+# on the bounced list (notifications.services.inbox_full_check). Settings: Dashboard -> Bounced emails.
+INBOX_STILL_FULL_MESSAGE = ("Your email inbox is still full, so our code could not reach you again. Please use a "
+                            "different email address. Or delete emails, empty the Trash, then try again later.")
 
 
 def inbox_full_wait(email):
-    """Seconds this address must still wait after its last code bounced because the inbox was full (0 = none)."""
-    log = (NotificationLog.objects
-           .filter(channel=Channel.EMAIL, kind=NotificationLog.Kind.OTP, destination=email,
-                   status=NotificationLog.Status.FAILED, error__startswith="SoftBounce:",
-                   created_at__gte=timezone.now() - timedelta(seconds=INBOX_FULL_WAIT_SECONDS))
-           .order_by("-created_at").first())
-    if log is None:
-        return 0
-    return max(0, int(INBOX_FULL_WAIT_SECONDS - (timezone.now() - log.created_at).total_seconds()))
+    """(seconds this address must still wait after its last inbox-full bounce, how many such bounces)."""
+    from apps.notifications.models import InboxFullSettings
+    rule = InboxFullSettings.current()
+    bounces = notify.inbox_full_bounces(email, rule.within_hours)
+    if not bounces:
+        return 0, 0
+    last = bounces[-1]
+    since = (timezone.now() - (last.status_updated_at or last.created_at)).total_seconds()
+    return max(0, int(rule.wait_minutes(len(bounces)) * 60 - since)), len(bounces)
 
 
 def code_email_state(ev):

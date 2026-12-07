@@ -40,6 +40,10 @@ MESSAGES = {
                      "Check it, or use a different email address.",
     "inbox_full_wait": "Your inbox was full a moment ago. Please delete some emails, then try again in {time}. "
                        "Or use a different email address.",
+    "inbox_still_full_wait": "Your inbox is still full. Please use a different email address now. Or delete "
+                             "emails, empty the Trash, then try again in {time}.",
+    "inbox_full_blocked": "Your inbox was full every time we sent you a code, so we have stopped sending to this "
+                          "address. Please use a different email address.",
 }
 
 
@@ -130,11 +134,15 @@ def send_otp(request):
     if not email_domain_exists(email.rsplit("@", 1)[1]):
         return _err("email_domain_missing")
     # A hard bounce earlier (usually a typo): don't send again, ask for the right address
-    if notify.suppression_for(email):
+    if sup := notify.suppression_for(email):
+        if sup.reason.startswith(notify.INBOX_FULL_REASON):  # full again and again: on the bounced list
+            return _err("inbox_full_blocked", 409)
         return _err("email_bounced", 409)
-    # Inbox full a moment ago: sending again at once only bounces again, so wait a few minutes
-    if wait := services.inbox_full_wait(email):
-        return _err("inbox_full_wait", 429, retry_after=wait, tip=services.INBOX_FULL_TIP)
+    # Inbox full a moment ago: sending again at once only bounces again, so wait (longer each time)
+    wait, bounces = services.inbox_full_wait(email)
+    if wait:
+        return _err("inbox_full_wait" if bounces < 2 else "inbox_still_full_wait", 429, retry_after=wait,
+                    tip=services.INBOX_FULL_TIP)
     ev, code, log = services.start_email_verification(email, request=request)
     if log.status == "failed":
         return _err("send_failed", 502)
@@ -163,7 +171,14 @@ def code_email_status(request):
         resp["message"] = services.CODE_BOUNCE_MESSAGES[state]
     if state == "soft_bounce":
         resp["tip"] = services.INBOX_FULL_TIP
-        resp["retry_after"] = services.inbox_full_wait(ev.email)
+        sup = notify.suppression_for(ev.email)
+        if sup and sup.reason.startswith(notify.INBOX_FULL_REASON):
+            resp["message"], resp["retry_after"] = MESSAGES["inbox_full_blocked"], 0
+        else:
+            wait, bounces = services.inbox_full_wait(ev.email)
+            resp["retry_after"] = wait
+            if bounces >= 2:
+                resp["message"] = services.INBOX_STILL_FULL_MESSAGE
     return JsonResponse(resp)
 
 

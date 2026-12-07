@@ -6,7 +6,7 @@ from django.contrib.auth.password_validation import validate_password
 from apps.core.models import Admin, Role
 from apps.core.utils import english_text
 from apps.notifications import services as notify
-from apps.notifications.models import Channel, EmailCooldownSettings, EmailSettings, SmsSettings
+from apps.notifications.models import Channel, EmailCooldownSettings, EmailSettings, InboxFullSettings, SmsSettings
 from apps.reference.models import Region, School
 from apps.registration.forms import StudentCoreFields
 from apps.registration.validators import normalize_phone, validate_phone
@@ -175,6 +175,31 @@ class EmailCooldownForm(forms.ModelForm):
 
     LIMITS = {"blocks": (1, 100), "window_minutes": (1, 240), "cooldown_minutes": (1, 1440),
               "all_providers_at": (1, 20), "all_blocks": (1, 500)}
+
+    def clean(self):
+        data = super().clean()
+        for name, (low, high) in self.LIMITS.items():
+            value = data.get(name)
+            if value is not None and not low <= value <= high:
+                self.add_error(name, f"Enter a number from {low} to {high}.")
+        return data
+
+
+class InboxFullForm(forms.ModelForm):
+    """Waits after "inbox full" bounces, and when the address goes on the bounced list (InboxFullSettings)."""
+
+    class Meta:
+        model = InboxFullSettings
+        fields = ["first_wait_minutes", "second_wait_minutes", "later_wait_minutes", "block_after", "within_hours"]
+        labels = {"first_wait_minutes": "Wait after the 1st bounce (minutes)",
+                  "second_wait_minutes": "Wait after the 2nd bounce (minutes)",
+                  "later_wait_minutes": "Wait after the 3rd and later (minutes)",
+                  "block_after": "Add to the bounced list after this many bounces",
+                  "within_hours": "Count bounces within (hours)"}
+        help_texts = {"block_after": "0 = never add it automatically."}
+
+    LIMITS = {"first_wait_minutes": (1, 1440), "second_wait_minutes": (1, 1440), "later_wait_minutes": (1, 1440),
+              "block_after": (0, 50), "within_hours": (1, 720)}
 
     def clean(self):
         data = super().clean()

@@ -24,4 +24,23 @@
 </table></div>
 {% include "dashboard/_pagination.html" %}
 {% else %}<p class="empty">{% if q %}No bounced address matches “{{ q }}”.{% else %}No bounced addresses.{% endif %}</p>{% endif %}
+
+<h2 id="inboxFull" class="section-head">Inbox full (soft bounces)</h2>
+<p class="lede">When a code bounces because the student's inbox is full, the form makes them wait before the next code, longer
+  each time, and tells them to free up space or use a different address. After
+  {% if inbox_rule.block_after %}<strong>{{ inbox_rule.block_after }}</strong> such bounces within {{ inbox_rule.within_hours }} hours
+  the address is added to the list above (reason “{{ inbox_full_reason }}: …”) and the form asks for a different address.
+  Remove it from the list once the student says the inbox has space.{% else %}the address is never added to the list automatically.{% endif %}</p>
+<p class="hint">Now: wait {{ inbox_rule.first_wait_minutes }} min after the 1st bounce, {{ inbox_rule.second_wait_minutes }} min after the 2nd,
+  {{ inbox_rule.later_wait_minutes }} min after the 3rd and later, counted from the bounce report.</p>
+{% if can_remove %}
+<form method="post" class="edit-form" novalidate>{% csrf_token %}
+  {% if inbox_form.errors %}<p class="error-box">Fix the highlighted settings.</p>{% endif %}
+  <div class="form-grid">
+    {% for f in inbox_form %}<div><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% if f.help_text %}<small class="hint">{{ f.help_text }}</small>{% endif %}{{ f.errors }}</div>{% endfor %}
+  </div>
+  <div class="row"><button class="btn primary">Save inbox-full settings</button>
+    {% if inbox_rule.updated_by %}<span class="muted">Last changed {{ inbox_rule.updated_at|date:"j M Y H:i" }} by {{ inbox_rule.updated_by.full_name }}</span>{% endif %}</div>
+</form>
+{% endif %}
 {% endblock %}
