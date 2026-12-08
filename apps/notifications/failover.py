@@ -146,9 +146,17 @@ def _cool_read(group):
 
 def _cool_write(group, record):
     _guarded(lambda: cache.set(COOL_KEY + group, record, KEEP_SECONDS), "write")
+    # written every time, so the list lives as long as the newest record (it expired a day after the
+    # first cooldown when it was only written for a new group, and the dashboard lost every cooldown)
     groups = _guarded(lambda: cache.get(GROUPS_KEY), "read") or []
-    if group not in groups:
-        _guarded(lambda: cache.set(GROUPS_KEY, [*groups, group], KEEP_SECONDS), "write")
+    _guarded(lambda: cache.set(GROUPS_KEY, groups if group in groups else [*groups, group], KEEP_SECONDS), "write")
+
+
+def _groups():
+    """The groups that may have a cooldown record: the stored list plus the named providers (in case the
+    list was lost), each once."""
+    stored = _guarded(lambda: cache.get(GROUPS_KEY), "read") or []
+    return list(dict.fromkeys([*stored, *GROUP_NAMES]))
 
 
 def _cooling(record, now):
@@ -215,8 +223,7 @@ def note_block(log):
     everyone = _cool_read(ALL)
     if _cooling(everyone, now):
         return
-    groups = _guarded(lambda: cache.get(GROUPS_KEY), "read") or []
-    cooling = [g for g in groups if g != ALL and _cooling(_cool_read(g), now)]
+    cooling = [g for g in _groups() if g != ALL and _cooling(_cool_read(g), now)]
     # a block counts for "all providers" only if it also counts for its own provider (no late reports)
     starts = {}
     for address, _ in recent:
@@ -235,7 +242,7 @@ def cooldowns():
     def when(ts):
         return datetime.fromtimestamp(ts, tz=dt_timezone.utc) if ts else None
     rows = []
-    for group in _guarded(lambda: cache.get(GROUPS_KEY), "read") or []:
+    for group in _groups():
         r = _cool_read(group)
         if r and r.get("at"):
             rows.append({"group": group, "name": group_name(group), "active": _cooling(r, now),
