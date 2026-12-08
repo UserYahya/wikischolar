@@ -126,6 +126,18 @@ class CooldownTests(CooldownCase):
             DjangoMailProvider().send("new@gmail.com", "Hi", "Hi", purpose="bulk")
         self.assertEqual(wire.order, ["main"])
 
+    def test_cooldowns_survive_the_groups_list_expiring(self):
+        """The list of groups was kept a day from the first cooldown only: after that the dashboard
+        showed none, and the 'providers at once' trigger couldn't count them."""
+        self.blocks(5)
+        cache.delete(failover.GROUPS_KEY)  # as if it had expired
+        self.assertEqual([c["group"] for c in failover.cooldowns()], ["gmail"])  # named providers are checked
+        failover.backup_failed("gmail")  # any further write renews the list
+        self.assertEqual(cache.get(failover.GROUPS_KEY), ["gmail"])
+        cache.delete(failover.GROUPS_KEY)
+        self.blocks(5, domain="yahoo.com")  # Gmail + Yahoo at once still cools down everything
+        self.assertEqual(failover.cooling_for("a@school.edu.bd")["group"], "*")
+
     def test_settings_are_used(self):
         EmailCooldownSettings.objects.create(pk=1, blocks=2, cooldown_minutes=5)
         self.blocks(2)

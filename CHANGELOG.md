@@ -3,6 +3,15 @@
 What changed, newest first. Every improvement adds an entry here and updates the documents it
 affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md)).
 
+
+## 2026-12-08
+
+### Fixed
+- **The dashboard lost the email cooldowns a day after the first one.** The list of providers with a
+  cooldown was only stored when a new provider was added, so it expired 24 hours after the first Gmail
+  cooldown. After that, Email & SMS settings and the Overview showed no cooldown (and no *End now*), and
+  "2 providers at once" couldn't count them. Sending was not affected. The list is now renewed with every
+  cooldown, and the named providers (Gmail, Yahoo, Outlook / Hotmail) are always checked.
 ## 2026-12-07
 
 ### Added
