@@ -253,6 +253,32 @@ Analytics) will plug into the same app.
     no SQL is built from text. Limits: 10 groups, 20 conditions, 200-character text. An invalid
     condition is left out and shown as a notice, never run. A search stops after 5 s
     (`statement_timeout`). Each search is described in plain English above the results.
+* **Registration window** (Students group; Super Admin edits, Viewers and Admins see it): when the
+  public form is open. Opening and closing date and time (Bangladesh time, either may be empty), an
+  *Open or closed* switch (*Follow the times* / *Open now* / *Closed now*), the grace time (default 15
+  minutes), from how many days before the close the form shows "Registration closes on …" (default 3),
+  and the two messages shown when it is closed, written in a rich-text editor (`static/js/richtext.js`;
+  cleaned by `apps/core/richtext.py` with `nh3`; `{opens}` and `{closes}` are filled in; empty = the
+  default bilingual message in `registration/window_defaults.py`). Saved in `registration_window` (one
+  row, cached 30 s); every change is audited (`registration.window_changed`).
+  * **The server decides** (`registration.services.form_access`): the page and every API step
+    (check, send code, verify, submit) answer *open*, *test*, *invite*, *grace*, *before* or *after*.
+    Outside the window the page is `registration/closed.html` (noindex) and the APIs return 403
+    `not_open_yet` / `registration_closed` with the message.
+  * **Grace time**: opening the form while it is open stores `ws_form_started` in the session; such a
+    browser may finish until the close + grace minutes (a countdown bar shows). *Closed now* counts from
+    the moment it was switched (`override_closed_at`).
+  * **Test mode** (`registration.test`: Admin, Super Admin): *Open the form in test mode* sets
+    `ws_test_until` in the admin's session for 2 hours. Test registrations have `is_test = true`, a
+    `TEST-<year>-NNNNNN` ID (own counter, so no `WS-` number is used up), `[TEST]` email subjects and no
+    SMS; `Student.objects` leaves them out, so they never count anywhere (`all_objects` includes them).
+    *Test registrations* lists them; *Delete all test registrations* (`students.delete`) removes them
+    and their emails and edit history for good (audited `registration.test_registrations_deleted`).
+  * **Late-registration links** (Super Admin): `registration_invites` rows with a note, expiry and
+    number of uses; `/?invite=<token>` keeps the token in the session and opens the form while closed.
+    The student records the link (`students.invite_id`). Revocable; audited.
+  * The Overview shows the state; Students has *Registered after the close (grace time or invite link)*
+    (`?late=1`).
 * **Saved searches** (shared): *Save as new search* (name + optional note) stores the current
   conditions (`saved_searches`). Every admin who can see that list sees them in the *Saved searches*
   dropdown and on **Students → Saved searches**, and opening one (`?saved=<id>`) runs its latest
@@ -348,8 +374,8 @@ Analytics) will plug into the same app.
 |---|---|
 | **Organiser** (statistics only) | the Overview and Statistics pages only: totals, registrations over time, breakdowns by region, district, gender, class, guardian and consent (`stats.view`). No student records, names, contact details, schools, messages or settings; the Overview hides links and to-do notices for them, and every other page answers 403 |
 | **Viewer** | + read and filter students, schools, locations, messages |
-| **Admin** | + edit/archive/export students, edit schools & locations, merge schools, send messages, read audit log |
-| **Super Admin** | + manage admins, email & SMS settings, system email wording |
+| **Admin** | + edit/archive/export students, edit schools & locations, merge schools, send messages, read audit log, test the form in test mode |
+| **Super Admin** | + manage admins, email & SMS settings, system email wording, the registration window and late-registration links |
 
 ---
 
@@ -415,6 +441,8 @@ These are enforced in code **and** in the database; changes must keep them true.
 * **Nothing is hard-deleted.** Students, schools, locations and admins are soft-deleted
   (`is_deleted`); DB triggers refuse `DELETE` on key tables. `audit_logs` and `edit_history`
   are append-only (triggers refuse `UPDATE`/`DELETE`).
+  The one exception: test registrations (`students.is_test`, made with the form's test mode) and their
+  emails and edit history may be deleted (migration `registration.0016`).
 * **WikiScholar ID**: `WS-<year>-<6-digit sequence>`, e.g. `WS-2027-000001`. The year is the
   programme year `WS_ID_YEAR` (default 2027; empty = calendar year). Allocated atomically from
   `id_sequences`; never changes once issued.
@@ -460,6 +488,8 @@ These are enforced in code **and** in the database; changes must keep them true.
 | `/dashboard/messages/?q=&channel=&problems=1` | Messages list and its filters |
 | `/dashboard/messages/<code>/?status=not_delivered&q=` | batch page; `…/recipients.csv` (same filters), `…/send/` (POST, next chunk), `…/resend/` (POST) |
 | `/dashboard/students/?msg_batch=<code>&msg_batch_mode=sent\|not_sent\|not_delivered` | students by message history (also `&filled_by=student\|guardian`) |
+| `/?invite=<token>` | late-registration link: opens the form after the close (kept in the session) |
+| `/dashboard/registration-window/` | Registration window; `…/preview/` (POST), `…/test/start/` (POST), `…/test/stop/`, `…/test-registrations/` (+ `delete/`, POST), `…/invites/new/`, `…/invites/<id>/revoke/` (POST) |
 | `/dashboard/settings/system-emails/` | System emails (Super Admin) |
 | `/dashboard/account/password/` | change your own password (any admin) |
 

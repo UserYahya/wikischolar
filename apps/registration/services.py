@@ -4,7 +4,7 @@ import hmac
 import logging
 import secrets
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as dt_timezone
 from typing import NamedTuple
 
 from django.conf import settings
@@ -19,7 +19,7 @@ from apps.reference import services as reference
 
 from . import emails
 from .choices import FilledBy
-from .models import EditHistory, EmailVerification, Student
+from .models import EditHistory, EmailVerification, RegistrationWindow, Student
 
 CFG = settings.WIKISCHOLAR
 logger = logging.getLogger(__name__)
@@ -40,6 +40,80 @@ def _hash(code, verification_id):
     return hmac.new(settings.SECRET_KEY.encode(), msg, hashlib.sha256).hexdigest()
 
 
+# ---- Registration window ----------------------------------------------------- #
+# Whether the public form may be used now (Dashboard -> Registration window). The page and every API
+# step ask form_access(request), so the window can't be skipped by calling the API directly.
+FORM_STARTED = "ws_form_started"   # session: when this browser opened the form while it was open (grace)
+TEST_UNTIL = "ws_test_until"       # session: an admin's test mode ends at this time (timestamp)
+INVITE = "ws_invite"               # session: a late-registration invite token
+TEST_MODE_MINUTES = 120
+
+
+def test_mode_until(request):
+    """When this admin's test mode ends (aware datetime), or None when it is off. Test mode needs the
+    signed-in admin to still have the registration.test permission."""
+    ts = request.session.get(TEST_UNTIL)
+    user = getattr(request, "user", None)
+    if not ts or not (user and user.is_authenticated and user.has_perm_code("registration.test")):
+        return None
+    until = datetime.fromtimestamp(ts, tz=dt_timezone.utc)
+    return until if until > timezone.now() else None
+
+
+def invite_for(request):
+    from .models import RegistrationInvite
+    token = request.session.get(INVITE)
+    invite = RegistrationInvite.objects.filter(token=token).first() if token else None
+    return invite if invite and invite.usable() else None
+
+
+def grace_until(request, window=None, now=None):
+    """End of the grace time for this browser (it opened the form before the close), or None."""
+    window = window or RegistrationWindow.current()
+    now = now or timezone.now()
+    close, started = window.close_time(), request.session.get(FORM_STARTED)
+    if not close or not started or window.state(now) != "after":
+        return None
+    started = datetime.fromtimestamp(started, tz=dt_timezone.utc)
+    end = close + timedelta(minutes=window.grace_minutes)
+    return end if started < close and now < end else None
+
+
+def form_access(request):
+    """"open", "test", "invite", "grace", "before" or "after"."""
+    window = RegistrationWindow.current()
+    if test_mode_until(request):
+        return "test"
+    state = window.state()
+    if state == "open":
+        return "open"
+    if invite_for(request):
+        return "invite"
+    if state == "after" and grace_until(request, window):
+        return "grace"
+    return state
+
+
+def note_form_opened(request):
+    """The form page was shown while open: remember it (once), for the grace time after the close."""
+    if not request.session.get(FORM_STARTED):
+        request.session[FORM_STARTED] = timezone.now().timestamp()
+
+
+def window_message(window, which):
+    """The admin's message for "before" or "after", cleaned, with {opens} / {closes} filled in."""
+    from django.utils.html import escape
+
+    from apps.core.richtext import clean
+    from .window_defaults import DEFAULT_AFTER, DEFAULT_BEFORE
+    html = (window.before_message_html if which == "before" else window.after_message_html) or (
+        DEFAULT_BEFORE if which == "before" else DEFAULT_AFTER)
+
+    def fmt(d):
+        return escape(timezone.localtime(d).strftime("%-d %b %Y, %-I:%M %p")) if d else ""
+    return clean(html).replace("{opens}", fmt(window.opens_at)).replace("{closes}", fmt(window.close_time()))
+
+
 def start_email_verification(email, *, request):
     from apps.core.utils import client_ip
     EmailVerification.objects.filter(email=email, status=EmailVerification.Status.PENDING).update(
@@ -51,7 +125,8 @@ def start_email_verification(email, *, request):
     ev.code_hash = _hash(code, ev.id)
     ev.save()
     log = notify.send_system_email(emails.OTP, NotificationLog.Kind.OTP, email,
-                                   {"code": code, "minutes": CFG["OTP_TTL_MINUTES"], "email": email})
+                                   {"code": code, "minutes": CFG["OTP_TTL_MINUTES"], "email": email},
+                                   subject_prefix="[TEST] " if form_access(request) == "test" else "")
     return ev, code, log
 
 
@@ -194,11 +269,25 @@ def register_student(data, *, request):
     if ev is None:
         raise ValueError("email_not_verified")
 
+    access = form_access(request)
+    invite = None
+    if access == "invite":  # a late-registration link: count the use (it may have just run out)
+        from .models import RegistrationInvite
+        invite = RegistrationInvite.objects.select_for_update().filter(token=request.session.get(INVITE)).first()
+        if not invite or not invite.usable():
+            raise ValueError("registration_closed")
+        invite.uses += 1
+        invite.save(update_fields=["uses"])
+    elif access not in ("open", "test", "grace"):
+        raise ValueError("registration_closed" if access == "after" else "not_open_yet")
+    is_test = access == "test"
+
     school, how = reference.resolve_school(thana=data["thana"], typed_text=data["school_name"],
                                            school_id=data.get("school_id"))
     now = timezone.now()
     student = Student.objects.create(
-        wikischolar_id=ids.next_wikischolar_id(),
+        is_test=is_test, invite=invite,
+        wikischolar_id=ids.next_test_id() if is_test else ids.next_wikischolar_id(),
         student_name=data["student_name"], gender=data["gender"],
         guardian_name=data["guardian_name"], guardian_relation=data["guardian_relation"],
         guardian_relation_other=data["guardian_relation_other"],
@@ -216,10 +305,12 @@ def register_student(data, *, request):
     ev.status, ev.used_at, ev.student = EmailVerification.Status.USED, now, student
     ev.save(update_fields=["status", "used_at", "student"])
     audit.record("student.registered", request=request, actor_type="public", entity=student,
-                 meta={"school_resolution": how, "school_id": school.pk, "filled_by": student.filled_by})
+                 meta={"school_resolution": how, "school_id": school.pk, "filled_by": student.filled_by,
+                       "access": access, **({"invite": invite.pk} if invite else {})})
     # After commit, as two independent callbacks: a failing SMS never stops the email, or the other way round.
     transaction.on_commit(lambda: send_confirmation(student), robust=True)
-    transaction.on_commit(lambda: send_confirmation_sms(student), robust=True)
+    if not is_test:  # a test registration gets its email (marked [TEST]) but no SMS
+        transaction.on_commit(lambda: send_confirmation_sms(student), robust=True)
     return student
 
 
@@ -250,7 +341,7 @@ def summary(student):
 def send_confirmation(student, resend_of=None):
     return notify.send_system_email(emails.CONFIRMATION, NotificationLog.Kind.CONFIRMATION, student.email,
                                     emails.confirmation_values(summary(student)), student=student,
-                                    resend_of=resend_of)
+                                    resend_of=resend_of, subject_prefix="[TEST] " if student.is_test else "")
 
 
 # ---- Confirmation emails that didn't arrive ----------------------------------- #

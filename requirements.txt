@@ -4,3 +4,4 @@ gunicorn>=22.0
 whitenoise>=6.7
 cryptography>=43   # encrypts the email-provider password stored from the dashboard
 redis>=5.0   # only needed when REDIS_URL is set (shared rate-limit cache across workers)
+nh3>=0.2.18   # cleans the rich-text messages admins write for the registration window

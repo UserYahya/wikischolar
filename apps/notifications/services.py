@@ -244,9 +244,10 @@ def send_transactional_sms(kind, to, body, student=None):
         return log
 
 
-def send_system_email(key, kind, to, values, student=None, resend_of=None, via_backup=False):
-    """Send a registered system email (text + HTML) to one address."""
+def send_system_email(key, kind, to, values, student=None, resend_of=None, via_backup=False, subject_prefix=""):
+    """Send a registered system email (text + HTML) to one address. `subject_prefix`, e.g. "[TEST] "."""
     subject, body = render_system_email(key, values)
+    subject = subject_prefix + subject
     return send_transactional_email(kind, to, subject, body, student=student,
                                     html=render_system_email_html(key, values), resend_of=resend_of,
                                     via_backup=via_backup)

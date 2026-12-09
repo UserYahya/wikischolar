@@ -526,6 +526,7 @@
       if (data.error === "inbox_full_wait" || data.error === "inbox_still_full_wait") {
         inboxFullWait(email, data.retry_after, data.message, data.tip); return;
       }
+      if (windowClosed(data)) return;
       if (data.error === "inbox_full_blocked") { setError("email", data.message); showAlert(data.message); return; }
       if (!ok) { setError(data.error === "security_check" ? "turnstile" : "email", data.message || MSG.network); return; }
       state.verificationId = data.verification_id;
@@ -593,6 +594,25 @@
     if (data.state === "soft_bounce" && data.retry_after > 0) startSendWait(email, data.retry_after);
     saveDraft();
     showAlert(data.message, data.tip);
+  }
+
+  // ---------- registration window (closed / grace time) ----------
+  // The server refuses every step once registration has closed (after the grace time) or before it opens.
+  function windowClosed(data) {
+    if (!data || (data.error !== "registration_closed" && data.error !== "not_open_yet")) return false;
+    setError("email", data.message);
+    showAlert(data.message);
+    return true;
+  }
+  const graceBar = document.getElementById("graceBar");
+  if (graceBar) {
+    const end = Date.now() + Number(graceBar.dataset.seconds || 0) * 1000;
+    const tick = () => {
+      const left = Math.max(0, Math.round((end - Date.now()) / 1000));
+      graceBar.innerHTML = bi("Registration has closed. You can still finish this form: {time} left.", { time: fmtTime(left) });
+      if (left > 0) setTimeout(tick, 1000);
+    };
+    setTimeout(tick, 0);  // after the rest of this script has run (fmtTime is defined below)
   }
 
   // ---------- big error popup ----------
@@ -668,6 +688,7 @@
     const btn = $("#verifyOtp"); btn.setAttribute("aria-busy", "true");
     try {
       const { ok, data } = await api("/api/registration/email/verify-otp/", { verification_id: state.verificationId, code });
+      if (windowClosed(data)) return;
       if (!ok) { setError("email_otp", data.message || MSG.network); return; }
       state.verifiedEmail = emailIn.value.trim().toLowerCase();
       showVerified();
@@ -729,6 +750,7 @@
     try {
       const { ok, data } = await api("/api/registration/submit/", payload);
       if (ok) return showDone(data.summary);
+      if (windowClosed(data)) { $("#formErr").innerHTML = bi(data.message); return; }
       if (data.errors) {
         let firstStep = null;
         for (const [field, msgs] of Object.entries(data.errors)) {

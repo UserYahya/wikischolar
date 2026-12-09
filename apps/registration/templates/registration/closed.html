@@ -1,0 +1,13 @@
+{% extends "public_base.html" %}
+{% block title %}{% if state == "before" %}Registration opens soon{% else %}Registration closed{% endif %} · WikiScholar{% endblock %}
+{% block head %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<main class="closed-page">
+  {% if bad_invite %}<p class="closed-note" role="alert">This registration link has expired or has already been used.
+    <span class="bn" lang="bn">এই নিবন্ধন লিংকটির মেয়াদ শেষ হয়ে গেছে বা এটি আগেই ব্যবহার করা হয়েছে।</span></p>{% endif %}
+  <article class="closed-message rich-text">{{ message_html|safe }}</article>
+  <p class="closed-contact">Questions? Most answers are on the <a href="{{ INFO_URL }}" target="_blank" rel="noopener">WikiScholar 2027 page</a>.
+    Still need help? Email <a href="mailto:{{ CONTACT_EMAIL }}">{{ CONTACT_EMAIL }}</a>.
+    <span class="bn" lang="bn">কোনো প্রশ্ন? বেশিরভাগ উত্তর <a href="{{ INFO_URL }}" target="_blank" rel="noopener">উইকিস্কলার ২০২৭ পাতায়</a> পাবেন। তারপরও সাহায্য লাগলে ইমেইল করুন।</span></p>
+</main>
+{% endblock %}

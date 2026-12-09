@@ -11,6 +11,8 @@ from apps.reference.models import District, Region, School, Thana
 from apps.registration.choices import HeardFrom
 from apps.registration.models import Student
 
+from .window import window_status
+
 
 @require_perm("stats.view")
 def home(request):
@@ -24,9 +26,9 @@ def home(request):
                  .values_list("d").annotate(n=Count("id")))
     days = [(start + timedelta(days=i), daily.get(start + timedelta(days=i), 0)) for i in range(14)]
     peak = max([n for _, n in days] + [1])
-    by_region = list(Region.objects.annotate(n=Count("districts__students", distinct=True, filter=Q(districts__students__is_deleted=False))).order_by("-n", "name"))
+    by_region = list(Region.objects.annotate(n=Count("districts__students", distinct=True, filter=Q(districts__students__is_deleted=False, districts__students__is_test=False))).order_by("-n", "name"))
     unassigned = students.filter(district__region__isnull=True).count()
-    top_districts = (District.objects.annotate(n=Count("students", filter=Q(students__is_deleted=False))).filter(n__gt=0).select_related("region")
+    top_districts = (District.objects.annotate(n=Count("students", filter=Q(students__is_deleted=False, students__is_test=False))).filter(n__gt=0).select_related("region")
                      .order_by("-n")[:10])
     region_peak = max([r.n for r in by_region] + [unassigned, 1])
     heard = dict(students.exclude(heard_from="").values_list("heard_from").annotate(n=Count("id")))
@@ -47,6 +49,7 @@ def home(request):
         "heard_answered": sum(heard.values()),
         "email": notify.email_delivery(),
         "failover": notify.email_backup_status(),
+        "window": window_status(),
         "can_set_email": can("settings.manage"),
         "can_students": can("students.view"), "can_schools": can("schools.view"),
         "can_places": can("reference.view"),

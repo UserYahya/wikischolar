@@ -19,6 +19,7 @@ erDiagram
     schools ||--o{ students : attends
     students ||--o{ edit_history : "field changes"
     students |o--o{ email_verifications : "verified by"
+    registration_invites |o--o{ students : "late registration"
     students ||--o{ notification_logs : receives
     email_batches ||--o{ notification_logs : "recipients"
     sms_batches ||--o{ notification_logs : "recipients"
@@ -238,7 +239,9 @@ Redis; its rows are disposable).
 | | `thanas` | The government's thana list (BANBEIS e-survey 2024) plus newer upazilas, cantonments and one "Other thana" per district. Unique `(district_id, name)`; also unique `(id, district_id)` to support the composite FK. Called `upazilas` until migration `reference.0006` (Oct 2026). |
 | | `schools` | Canonical list + pending registrant entries; merged rows are kept and point to `merged_into_id`. Names are stored in capitals. Government data from the BANBEIS list (`import_banbeis_schools`): `eiin` (unique when set, 6 digits — `school_eiin_uniq`, `school_eiin_six_digits`), `division`, `institute_type`, `education_level`, `management`, `mpo`, `institute_for`, `geographical_position`, `area_status`, `post_office`, `email`; blank when unknown. |
 | | `school_aliases` | Alternate spellings; unique per school on the normalised text. |
-| Registration | `students` | Region is not stored — derived via `district.region_id`. No date of birth (column dropped in migration `registration.0006`, October 2026). `section` is optional; `heard_from` is the "How did you hear about WikiScholar?" answer (empty for older rows). |
+| Registration | `students` | Region is not stored — derived via `district.region_id`. No date of birth (column dropped in migration `registration.0006`, October 2026). `section` is optional; `heard_from` is the "How did you hear about WikiScholar?" answer (empty for older rows). `is_test` marks a registration made with the form's test mode (`TEST-` ID, hidden by the default manager); `invite_id` the late-registration link used, if any. |
+| | `registration_window` | One row (pk 1): when the public form opens and closes (`opens_at`, `closes_at`), the `override` (auto / open / closed, with `override_closed_at`), `grace_minutes`, `countdown_days`, and the cleaned rich-text messages shown before and after (`before_message_html`, `after_message_html`). |
+| | `registration_invites` | Late-registration links: `token` (unique), `note`, `max_uses`, `uses`, `expires_at`, `revoked_at`, `created_by`. A student registered through one has `students.invite_id`. |
 | | `email_verifications` | OTP attempts; UUID PK so IDs are unguessable. |
 | | `edit_history` | One row per changed field; rows from one save share `change_set`. Append-only. |
 | Dashboard | `saved_searches` | Advanced searches saved by admins and shared with everyone who can see that list: `entity` (students / schools), `name` (unique per entity among live rows), `description`, `query` (JSON, re-checked whenever it runs), `created_by`, `updated_by`. Archived, never deleted. |
@@ -264,6 +267,12 @@ archived rows (`all_objects` shows them).
 
 **Append-only history.** `ws_append_only()` rejects `UPDATE` and `DELETE` on `audit_logs` and
 `edit_history`.
+
+**Test registrations are the one exception** (migration `registration.0016`). On `students`,
+`notification_logs` and `edit_history` the triggers call `ws_forbid_delete_unless_test()` /
+`ws_append_only_unless_test()` instead, which refuse exactly as before except a `DELETE` of a student
+with `is_test = true` or of a row whose `student_id` is such a student. `UPDATE` of `edit_history` is still
+refused.
 
 **Checks and keys.**
 * `student_phone_bd_format` — `phone ~ '^01[3-9][0-9]{8}$'` (stored normalised, 11 digits).
