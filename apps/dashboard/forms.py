@@ -403,3 +403,19 @@ class RegistrationInviteForm(forms.Form):
                            help_text="For example: Rahim, Tongi school, missed the deadline because of an email problem.")
     hours = forms.IntegerField(min_value=1, max_value=720, initial=48, label="Valid for (hours)")
     max_uses = forms.IntegerField(min_value=1, max_value=200, initial=1, label="How many registrations it allows")
+
+
+class SmsAlertForm(forms.ModelForm):
+    """When to warn that the MiM SMS balance is low (notifications.sms_balance)."""
+
+    class Meta:
+        model = SmsSettings
+        fields = ["balance_alert_below", "balance_alert_email"]
+        labels = {"balance_alert_below": "Warn when the balance is below (Taka)",
+                  "balance_alert_email": "Also email the Super Admins (at most every 6 hours)"}
+
+    def clean_balance_alert_below(self):
+        value = self.cleaned_data["balance_alert_below"]
+        if value < 0 or value > 1_000_000:
+            raise forms.ValidationError("Enter an amount from 0 to 1,000,000.")
+        return value

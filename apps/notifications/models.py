@@ -71,6 +71,7 @@ class NotificationLog(models.Model):
         CONFIRMATION = "confirmation", "Registration confirmation"
         CHANGE = "change", "Change notice"  # an admin changed the record and chose to tell the student
         BULK = "bulk", "Bulk message"
+        ALERT = "alert", "System alert"  # to Super Admins, e.g. the SMS balance is low (notifications.sms_balance)
 
     class Status(models.TextChoices):
         QUEUED = "queued", "Queued"
@@ -306,6 +307,10 @@ class SmsSettings(models.Model):
     api_key_encrypted = models.TextField(blank=True)
     sender_name = models.CharField(max_length=20, blank=True)  # approved Sender ID (masking name or number)
     is_active = models.BooleanField(default=False)
+    # Low-balance warning (notifications.sms_balance): Overview notice, and an email to the Super Admins
+    balance_alert_below = models.DecimalField(max_digits=10, decimal_places=2, default=1000,
+                                              help_text="Warn when the MiM SMS balance (Taka) is below this.")
+    balance_alert_email = models.BooleanField(default=True, help_text="Also email the Super Admins.")
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
                                    related_name="+")
     updated_at = models.DateTimeField(default=timezone.now)

@@ -234,6 +234,30 @@
 {% if not sms.delivers %}
 <p class="error-box" role="status"><strong>SMS are not being delivered right now</strong> ({{ sms.via }}): they are only written to the server log.</p>
 {% endif %}
+{% if sms_balance %}{% with b=sms_balance %}
+<section class="sms-balance level-{{ b.level }}">
+  <h2>Balance</h2>
+  {% if b.amount is not None %}
+  <p class="big-number">৳{{ b.amount|floatformat:2 }}{% if b.expiry %} <small class="muted">valid until {{ b.expiry|date:"j M Y" }}</small>{% endif %}</p>
+  <p>{% if b.sms_left is not None %}About {{ b.sms_left }} SMS left (৳{{ b.cost|floatformat:3 }} each){% if b.days is not None %}, about {{ b.days }} days at the last 7 days' pace{% endif %}.{% else %}The “SMS left” estimate appears once at least 50 SMS have been sent between two readings.{% endif %}
+    <span class="muted">Read {{ b.read_at|timesince }} ago; checked every 30 minutes.</span></p>
+  {% else %}<p class="muted">Not read yet: the worker reads it within 30 minutes, or click <em>Check MiM SMS balance</em> below.</p>{% endif %}
+  {% if b.error %}<p class="hint">Last check failed: {{ b.error }}</p>{% endif %}
+  {% if b.level == "out" %}<p class="error-box"><strong>Empty</strong> since {{ b.out_since|date:"j M, g:i A" }}: SMS are failing.</p>
+  {% elif b.level == "low" %}<p class="notice"><strong>Low</strong>: below the warning level of ৳{{ b.threshold|floatformat:0 }}.</p>
+  {% elif b.level == "expiring" %}<p class="notice"><strong>Expires in {{ b.expires_in }} day{{ b.expires_in|pluralize }}.</strong></p>{% endif %}
+  <form method="post" class="edit-form" novalidate>{% csrf_token %}
+    <input type="hidden" name="op" value="sms_alert">
+    {% if sms_alert_form.errors %}<p class="error-box">Fix the highlighted field.</p>{% endif %}
+    <div class="form-grid">
+      <div><label for="{{ sms_alert_form.balance_alert_below.id_for_label }}">{{ sms_alert_form.balance_alert_below.label }}</label>{{ sms_alert_form.balance_alert_below }}{{ sms_alert_form.balance_alert_below.errors }}
+        <p class="hint">The Overview shows a warning below this, and when the balance is empty or expires within 14 days.</p></div>
+      <div><label class="inline">{{ sms_alert_form.balance_alert_email }} {{ sms_alert_form.balance_alert_email.label }}</label></div>
+    </div>
+    <div class="row"><button class="btn">Save warning</button></div>
+  </form>
+</section>
+{% endwith %}{% endif %}
 
 <form method="post" class="edit-form" id="smsSettings" autocomplete="off" novalidate>
   {% csrf_token %}

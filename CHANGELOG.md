@@ -8,6 +8,17 @@ affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md
 ## 2026-12-09
 
 ### Added
+- **MiM SMS balance warning.** On 9 Dec the SMS balance ran out at 09:55 and 400 confirmation SMS failed
+  unnoticed for 8 hours. Now the worker reads the balance every 30 minutes, and Email & SMS settings shows
+  it with its expiry date and "about N SMS left (≈ X days)".
+  - **Warnings:** the Overview shows a warning when the balance is below the warning level (default
+    ৳1,000, settable), when it expires within 14 days, and at once when an SMS fails with "Insufficient
+    Balance". Each also emails the Super Admins, at most every 6 hours; the email can be turned off.
+  - **Resend them:** the Overview counts the students who missed their registration SMS because of the
+    empty balance. *Resend them* sends their confirmation SMS again (once each, to their current phone);
+    it is audited.
+  - 13 new tests.
+
 - **Registration window.** Dashboard → Students → *Registration window* sets when the public form opens
   and closes (Bangladesh time), with an *Open now* / *Closed now* switch for emergencies. Nothing changes
   until times are saved: with no times the form stays open as before.

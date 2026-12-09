@@ -83,6 +83,9 @@ def _deliver(log, body, subject="", html=None, via_backup=False):
     log.sent_at = timezone.now() if result.ok else None
     log.status_updated_at = timezone.now()
     log.save()
+    if log.channel == Channel.SMS:  # an empty MiM SMS balance is noticed at once (sms_balance)
+        from . import sms_balance
+        sms_balance.note_result(log)
     return log
 
 
@@ -229,12 +232,13 @@ def send_transactional_email(kind, to, subject, body, student=None, html=None, r
     return _deliver(log, body, subject, html=html, via_backup=via_backup)
 
 
-def send_transactional_sms(kind, to, body, student=None):
+def send_transactional_sms(kind, to, body, student=None, resend_of=None):
     """One SMS to one number (e.g. the registration confirmation); the result is on the log row,
-    including set-up problems (e.g. saved SMS credentials that can't be read), which are never raised."""
+    including set-up problems (e.g. saved SMS credentials that can't be read), which are never raised.
+    `resend_of`: the earlier (failed) log this one sends again."""
     log = NotificationLog.objects.create(
         channel=Channel.SMS, kind=kind, destination=to, student=student,
-        wikischolar_id=student.wikischolar_id if student else "")
+        wikischolar_id=student.wikischolar_id if student else "", resend_of=resend_of)
     try:
         return _deliver(log, body)
     except Exception as exc:

@@ -459,6 +459,47 @@ def send_confirmation_sms(student):
                                   confirmation_sms_text(student), student=student)
 
 
+RESEND_LOCK = "ws:sms_resend_lock"
+
+
+def resend_missed_confirmation_sms(*, request=None, seconds=60):
+    """Send the confirmation SMS again to students whose SMS failed because the MiM SMS balance ran out
+    (notifications.sms_balance), to their current phone. Each new log points at the failed one. Stops at the
+    first failure (the balance is still empty) and after `seconds` (a web request can't run for ever; click
+    again for the rest). Returns {"sent", "failed", "skipped", "left"}, or None if a resend is already running."""
+    import time
+
+    from django.core.cache import cache
+
+    from apps.notifications import sms_balance
+    if not cache.add(RESEND_LOCK, 1, seconds + 60):
+        return None
+    sent = failed = skipped = 0
+    try:
+        start = time.monotonic()
+        for log in sms_balance.missed_confirmations().order_by("created_at"):
+            if time.monotonic() - start > seconds:
+                break
+            student = Student.objects.filter(pk=log.student_id).first()
+            if student is None:  # archived meanwhile
+                skipped += 1
+                continue
+            new = notify.send_transactional_sms(NotificationLog.Kind.CONFIRMATION, student.phone,
+                                                confirmation_sms_text(student), student=student, resend_of=log)
+            if new.status in sms_balance.OK_STATUSES:
+                sent += 1
+            else:
+                failed += 1
+                break
+    finally:
+        cache.delete(RESEND_LOCK)
+    left = sms_balance.missed_confirmations().count()
+    audit.record("messages.confirmation_sms_resent", request=request, entity_type="notification_logs",
+                 meta={"reason": "MiM SMS balance ran out", "sent": sent, "failed": failed, "skipped": skipped,
+                       "left": left})
+    return {"sent": sent, "failed": failed, "skipped": skipped, "left": left}
+
+
 # ---- Admin edits (every change → edit_history + audit_logs) ------------------ #
 EDITABLE_FIELDS = ["student_name", "gender", "guardian_name", "guardian_relation",
                    "guardian_relation_other", "district", "thana", "school", "current_class", "class_roll",

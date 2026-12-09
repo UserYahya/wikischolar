@@ -1,0 +1,15 @@
+{# The SMS balance warning (notifications.sms_balance.status()), on the Overview. #}
+{% if b.level == "out" or b.missed %}
+<div class="error-box" role="status">
+  {% if b.level == "out" %}<p><strong>SMS are not being sent: the MiM SMS balance is empty</strong> (since {{ b.out_since|date:"j M, g:i A" }}).
+    Top up at mimsms.com; sending starts again by itself.</p>{% endif %}
+  {% if b.missed %}<p>{{ b.missed }} student{{ b.missed|pluralize }} {{ b.missed|pluralize:"hasn't,haven't" }} had their registration SMS because of the empty balance.
+    {% if can_send %}<form method="post" action="{% url 'dashboard:sms_resend_missed' %}" class="inline-form">{% csrf_token %}
+      <button class="btn small"{% if b.level == "out" %} title="Top up first: SMS still fail while the balance is empty"{% endif %}>Resend them</button></form>{% endif %}</p>{% endif %}
+</div>
+{% elif b.level == "low" %}
+<p class="notice" role="status"><strong>The MiM SMS balance is low: ৳{{ b.amount|floatformat:2 }}</strong> (warning below ৳{{ b.threshold|floatformat:0 }}){% if b.sms_left is not None %}: about {{ b.sms_left }} SMS left{% if b.days is not None %}, about {{ b.days }} days at the last 7 days' pace{% endif %}{% endif %}.
+  Top up at mimsms.com before it runs out.{% if can_settings %} <a href="{% url 'dashboard:email_settings' %}#sms">SMS settings</a>{% endif %}</p>
+{% elif b.level == "expiring" %}
+<p class="notice" role="status"><strong>The MiM SMS balance (৳{{ b.amount|floatformat:2 }}) expires on {{ b.expiry|date:"j M Y" }}</strong> ({{ b.expires_in }} day{{ b.expires_in|pluralize }}). Top up or extend it in the MiM SMS panel.</p>
+{% endif %}
