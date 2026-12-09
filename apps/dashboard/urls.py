@@ -62,6 +62,7 @@ urlpatterns = [
          name="test_registrations_delete"),
     path("registration-window/invites/new/", window.invite_create, name="registration_invite_create"),
     path("registration-window/invites/<int:pk>/revoke/", window.invite_revoke, name="registration_invite_revoke"),
+    path("sms/resend-missed-confirmations/", messaging.sms_resend_missed, name="sms_resend_missed"),
     path("settings/email/", settings.email_settings, name="email_settings"),
     path("settings/system-emails/", settings.system_emails, name="system_emails"),
 ]

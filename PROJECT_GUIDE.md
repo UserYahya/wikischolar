@@ -333,6 +333,20 @@ Analytics) will plug into the same app.
   **Reply-to** (pre-filled with `info@wikischolar.bd`; every email, including OTP, confirmation and
   bulk, carries it; blank falls back to `WS_REPLY_TO`); MiM SMS credentials. Secrets stored
   encrypted. Test email, test SMS, MiM SMS balance.
+* **SMS balance warning** (`apps/notifications/sms_balance.py`; same page, SMS section): the worker
+  (`send_queued`) reads the MiM SMS balance every 30 minutes and keeps it in the cache. The card shows the
+  amount, the expiry date, and "about N SMS left (≈ X days)", where cost per SMS is the drop in balance
+  divided by the SMS sent between two readings.
+  * **Levels:** *low* (below `sms_settings.balance_alert_below`, default ৳1,000), *empty* (an SMS failed with
+    "MiM SMS 216: Insufficient Balance": noticed at once, ends with the next successful SMS) and
+    *expiring* (within 14 days).
+  * **Warnings:** each level shows on the Overview and emails every Super Admin (kind `alert`), at most once
+    per level every 6 hours (`balance_alert_email` turns the email off). Changes are audited
+    (`settings.sms_alert_changed`).
+  * **Missed confirmations:** the Overview counts students whose confirmation SMS failed for lack of balance
+    and haven't had an SMS since. *Resend them* (`messages.send`) sends their confirmation SMS again to their
+    current phone, with `resend_of` set. It runs for up to 60 seconds per click and stops at the first
+    failure; audited as `messages.confirmation_sms_resent`.
 * **Backup email service** (same page, section *Backup email service*): a second saved service
   (`email_settings` row 2; never the console) that takes over when the main one fails to send.
   * **When:** any error from the main service: an SMTP refusal such as Google's `550` (sending

@@ -20,3 +20,8 @@ class Command(BaseCommand):
         retried = run_retries()
         if retried:
             self.stdout.write(f"Retried {retried} undelivered email(s).")
+        from apps.notifications import sms_balance
+        try:  # reads the MiM SMS balance at most every 30 minutes; warns the Super Admins when it's low
+            sms_balance.check()
+        except Exception as exc:
+            self.stderr.write(f"SMS balance check failed: {exc}")

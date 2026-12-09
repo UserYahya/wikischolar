@@ -8,10 +8,10 @@ from django.utils import timezone
 from apps.core import audit
 from apps.core.permissions import require_perm
 from apps.notifications import services as notify
-from apps.notifications import failover
+from apps.notifications import failover, sms_balance
 from apps.notifications.models import EmailCooldownSettings, EmailSettings, SmsSettings
 
-from ..forms import (BackupEmailSettingsForm, EmailCooldownForm, EmailSettingsForm, SmsSettingsForm, SystemEmailForm, TestEmailForm,
+from ..forms import (BackupEmailSettingsForm, EmailCooldownForm, EmailSettingsForm, SmsAlertForm, SmsSettingsForm, SystemEmailForm, TestEmailForm,
                      TestSmsForm)
 
 
@@ -56,6 +56,7 @@ def email_settings(request):
                                       prefix="cooldown")
     sms_form = SmsSettingsForm(request.POST if op == "sms_save" else None, instance=sms_cfg)
     sms_test_form = TestSmsForm(request.POST if op == "sms_test" else None)
+    sms_alert_form = SmsAlertForm(request.POST if op == "sms_alert" else None, instance=sms_cfg, prefix="alert")
 
     # ---- email ----
     if op == "save" and form.is_valid():
@@ -148,11 +149,26 @@ def email_settings(request):
         provider = sms_cfg.provider_instance() if sms_saved else None
         if not hasattr(provider, "balance"):
             messages.error(request, "Save MiM SMS settings first to check the balance.")
+        elif sms_cfg.is_active:  # read it the same way as the worker, so the card and warnings update too
+            state = sms_balance.check(force=True)
+            (messages.success if state["ok"] else messages.error)(
+                request, f"MiM SMS balance: ৳{state['amount']:,.2f}" if state["ok"]
+                else f"Balance check failed: {state['error']}")
         else:
             ok, value = provider.balance()
             (messages.success if ok else messages.error)(
                 request, f"MiM SMS balance: {value}" if ok else f"Balance check failed: {value}")
         return redirect("dashboard:email_settings")
+    if op == "sms_alert":
+        if not sms_saved:
+            messages.error(request, "Save the SMS settings first.")
+        elif sms_alert_form.is_valid():
+            before = {"below": str(sms_cfg.balance_alert_below), "email": sms_cfg.balance_alert_email}
+            obj = sms_alert_form.save()
+            audit.record("settings.sms_alert_changed", request=request, entity=obj, before=before,
+                         after={"below": str(obj.balance_alert_below), "email": obj.balance_alert_email})
+            messages.success(request, "SMS balance warning saved.")
+            return redirect(reverse("dashboard:email_settings") + "#sms")
 
     return render(request, "dashboard/email_settings.html", {
         "form": form, "test_form": test_form, "cfg": email_cfg if email_saved else None,
@@ -162,7 +178,7 @@ def email_settings(request):
         "rest_minutes": settings.WIKISCHOLAR["EMAIL_FAILOVER_REST_MINUTES"],
         "cooldown_form": cooldown_form, "cooldown_cfg": cooldown_cfg,
         "sms_form": sms_form, "sms_test_form": sms_test_form, "sms_cfg": sms_cfg if sms_saved else None,
-        "sms": notify.sms_delivery(),
+        "sms": notify.sms_delivery(), "sms_alert_form": sms_alert_form, "sms_balance": sms_balance.status(),
     })
 
 

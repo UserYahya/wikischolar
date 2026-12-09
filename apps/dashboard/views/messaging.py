@@ -374,3 +374,20 @@ def undelivered_confirmation_resend(request, pk):
     else:
         messages.success(request, f"Confirmation sent again to {new.destination}.")
     return redirect(reverse("dashboard:undelivered_confirmations") + (f"?{request.GET.urlencode()}" if request.GET else ""))
+
+
+@require_POST
+@require_perm("messages.send")
+def sms_resend_missed(request):
+    """Overview -> "Resend them": confirmation SMS that failed because the MiM SMS balance ran out."""
+    result = registration.resend_missed_confirmation_sms(request=request)
+    if result is None:
+        messages.error(request, "A resend is already running. Try again in a minute.")
+    elif result["failed"]:
+        messages.error(request, f"Sent {result['sent']}, then an SMS failed: is the balance topped up? "
+                                f"{result['left']} still to send.")
+    elif result["left"]:
+        messages.success(request, f"Sent {result['sent']} SMS. {result['left']} still to send: click Resend them again.")
+    else:
+        messages.success(request, f"Sent {result['sent']} SMS. Every missed registration SMS has now been sent.")
+    return redirect("dashboard:home")

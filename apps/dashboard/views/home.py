@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from apps.core.permissions import require_perm
 from apps.notifications import services as notify
+from apps.notifications import sms_balance
 from apps.reference.models import District, Region, School, Thana
 from apps.registration.choices import HeardFrom
 from apps.registration.models import Student
@@ -50,6 +51,8 @@ def home(request):
         "email": notify.email_delivery(),
         "failover": notify.email_backup_status(),
         "window": window_status(),
+        "sms_balance": sms_balance.status(), "can_send": can("messages.send"),
+        "can_settings": can("settings.manage"),
         "can_set_email": can("settings.manage"),
         "can_students": can("students.view"), "can_schools": can("schools.view"),
         "can_places": can("reference.view"),
