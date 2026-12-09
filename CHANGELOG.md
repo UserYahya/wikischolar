@@ -4,6 +4,16 @@ What changed, newest first. Every improvement adds an entry here and updates the
 affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md)).
 
 
+
+## 2026-12-09
+
+### Added
+- **Sortable columns on Schools.** Click any column header on Dashboard → Schools (School, EIIN, Thana,
+  District, Status, Source, Students) to sort, and click again to reverse. The sort covers the whole
+  list, not just the page on screen: it runs in the database before paging, keeps the filters, search
+  and advanced search, and the CSV export follows it. Students sorts most first; schools without an
+  EIIN or thana come last. The helpers (`sort_headers`, `order_by_sort` in `views/_util.py`) can be
+  reused for other tables. 5 new tests.
 ## 2026-12-08
 
 ### Fixed
