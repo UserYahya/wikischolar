@@ -1,6 +1,6 @@
 from django.urls import path
 
-from .views import accounts, home, messaging, reference, searches, settings, stats, students
+from .views import accounts, home, messaging, reference, searches, settings, stats, students, window
 
 app_name = "dashboard"
 urlpatterns = [
@@ -53,6 +53,15 @@ urlpatterns = [
     path("audit/", accounts.audit_log, name="audit"),
     path("admins/", accounts.admin_list, name="admins"),
     path("admins/<int:pk>/", accounts.admin_update, name="admin_update"),
+    path("registration-window/", window.registration_window, name="registration_window"),
+    path("registration-window/preview/", window.registration_window_preview, name="registration_window_preview"),
+    path("registration-window/test/start/", window.test_mode_start, name="registration_test_mode_start"),
+    path("registration-window/test/stop/", window.test_mode_stop, name="registration_test_mode_stop"),
+    path("registration-window/test-registrations/", window.test_registrations, name="test_registrations"),
+    path("registration-window/test-registrations/delete/", window.test_registrations_delete,
+         name="test_registrations_delete"),
+    path("registration-window/invites/new/", window.invite_create, name="registration_invite_create"),
+    path("registration-window/invites/<int:pk>/revoke/", window.invite_revoke, name="registration_invite_revoke"),
     path("settings/email/", settings.email_settings, name="email_settings"),
     path("settings/system-emails/", settings.system_emails, name="system_emails"),
 ]

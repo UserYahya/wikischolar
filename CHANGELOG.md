@@ -8,6 +8,31 @@ affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md
 ## 2026-12-09
 
 ### Added
+- **Registration window.** Dashboard → Students → *Registration window* sets when the public form opens
+  and closes (Bangladesh time), with an *Open now* / *Closed now* switch for emergencies. Nothing changes
+  until times are saved: with no times the form stays open as before.
+  - **Before the open and after the close** `/` shows a message the admins write in a small rich-text
+    editor (bold, italic, underline, headings, lists, alignment, 5 font sizes, font and highlight colours,
+    links, undo/redo), with `{opens}` / `{closes}` filled in, and *Preview as students see it*. The HTML is
+    cleaned on the server with `nh3` (`apps/core/richtext.py`): only what the toolbar makes is kept.
+  - **Every step is refused outside the window** (send code, verify, submit, the typo check: 403
+    `not_open_yet` / `registration_closed`), so the API can't be used to get round it.
+  - **15-minute grace time** (settable): someone who opened the form before the close can still send the
+    code, verify and submit for that long, with a countdown bar. *Closed now* gives the grace time from
+    that moment. A new visitor after the close gets the closed page straight away.
+  - **"Registration closes on …"** banner on the form from 3 days (settable) before the close.
+  - **Test mode** (Admins and Super Admins, new permission `registration.test`): opens the real form in the
+    admin's own browser for 2 hours, even while closed. Test registrations get `TEST-2027-…` IDs from their
+    own counter, `[TEST]` email subjects and no SMS, and are hidden from every list, statistic, export,
+    message and duplicate check (`Student.objects` leaves them out). *Test registrations* lists them and
+    *Delete all test registrations* deletes them for good, the one hard delete of students (migration
+    `registration.0016` lets the database delete only `is_test` rows; audited).
+  - **Late-registration links** (Super Admin): a link (`/?invite=…`) with a note, an expiry and a number of
+    uses lets a student register after the close. The registration is real and records the link; links can
+    be revoked. All changes are audited.
+  - The Overview shows the window's state, and Students has a *Registered after the close* filter.
+  - 21 new tests.
+
 - **Sortable columns on Schools.** Click any column header on Dashboard → Schools (School, EIIN, Thana,
   District, Status, Source, Students) to sort, and click again to reverse. The sort covers the whole
   list, not just the page on screen: it runs in the database before paging, keeps the filters, search

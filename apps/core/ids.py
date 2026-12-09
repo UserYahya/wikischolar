@@ -26,3 +26,9 @@ def next_wikischolar_id():
     from django.conf import settings
     ws = settings.WIKISCHOLAR
     return next_code("student", ws["ID_PREFIX"], width=6, year=ws["ID_YEAR"])
+
+
+def next_test_id():
+    """TEST-<year>-000001: test registrations (the form's test mode) have their own counter."""
+    from django.conf import settings
+    return next_code("student_test", "TEST", width=6, year=settings.WIKISCHOLAR["ID_YEAR"])

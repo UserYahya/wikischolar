@@ -1,5 +1,6 @@
 import json
 import uuid
+from datetime import timedelta
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -42,6 +43,9 @@ MESSAGES = {
                        "Or use a different email address.",
     "inbox_still_full_wait": "Your inbox is still full. Please use a different email address now. Or delete "
                              "emails, empty the Trash, then try again in {time}.",
+    "registration_closed": "Registration has closed, so the form can't be sent any more.",
+    "not_open_yet": "Registration hasn't opened yet. Please come back when it opens.",
+    "invite_used": "This registration link has expired or has already been used.",
     "inbox_full_blocked": "Your inbox was full every time we sent you a code, so we have stopped sending to this "
                           "address. Please use a different email address.",
 }
@@ -61,13 +65,50 @@ def _err(code, status=400, **extra):
 @require_GET
 @ensure_csrf_cookie
 def register_page(request):
+    from django.shortcuts import redirect
+    from django.utils import timezone
+
+    from .models import RegistrationInvite, RegistrationWindow
+    window = RegistrationWindow.current()
+    bad_invite = False
+    if token := request.GET.get("invite", "").strip():  # a late-registration link: keep it in the session
+        invite = RegistrationInvite.objects.filter(token=token).first()
+        if invite and invite.usable():
+            request.session[services.INVITE] = token
+            return redirect("registration:register")
+        bad_invite = True
+    access = services.form_access(request)
+    if access in ("before", "after"):
+        return render(request, "registration/closed.html", {
+            "message_html": services.window_message(window, access), "state": access, "bad_invite": bad_invite})
+    if access == "open":
+        services.note_form_opened(request)
+    now = timezone.now()
+    countdown = None
+    close = window.close_time()
+    if access == "open" and close and window.countdown_days and close - now <= timedelta(days=window.countdown_days):
+        countdown = {"closes": timezone.localtime(close), "days": (close - now).days}
+    test_until = services.test_mode_until(request) if access == "test" else None
+    grace = services.grace_until(request, window) if access == "grace" else None
     return render(request, "registration/register.html", {
         "genders": bangla.with_bangla(Gender.choices, bangla.GENDERS),
         "relations": bangla.with_bangla(GuardianRelation.choices, bangla.RELATIONS),
         "classes": bangla.class_choices(), "heard_from": bangla.with_bangla(HeardFrom.choices, bangla.HEARD_FROM),
         "bangla_messages": bangla.MESSAGES,
         "otp_ttl": settings.WIKISCHOLAR["OTP_TTL_MINUTES"],
+        "access": access, "countdown": countdown, "test_until": test_until,
+        "grace_seconds": int((grace - now).total_seconds()) if grace else 0,
     })
+
+
+def _window_closed(request):
+    """The JSON refusal when the form may not be used now (see services.form_access), else None."""
+    from .models import RegistrationWindow
+    access = services.form_access(request)
+    if access in ("open", "test", "invite", "grace"):
+        return None
+    code = "not_open_yet" if access == "before" else "registration_closed"
+    return _err(code, 403, message_html=services.window_message(RegistrationWindow.current(), access))
 
 
 def _typo(email, count=False):
@@ -94,6 +135,8 @@ def _impossible(email, count=False):
 @require_GET
 def check_email(request):
     """Instant hint while the user types; sends nothing and stores nothing."""
+    if closed := _window_closed(request):
+        return closed
     email = request.GET.get("email", "").strip().lower()[:254]
     if bad := _impossible(email):
         return JsonResponse(bad)
@@ -104,6 +147,8 @@ def check_email(request):
 
 @require_POST
 def send_otp(request):
+    if closed := _window_closed(request):
+        return closed
     data = _json(request)
     email = str(data.get("email", "")).strip().lower()
     # An address that can't be real is refused even after "Keep" (it would only bounce)
@@ -184,6 +229,8 @@ def code_email_status(request):
 
 @require_POST
 def verify_otp(request):
+    if closed := _window_closed(request):
+        return closed
     data = _json(request)
     vid, code = str(data.get("verification_id", "")), str(data.get("code", ""))
     try:
@@ -210,6 +257,8 @@ def verify_otp(request):
 
 @require_POST
 def submit(request):
+    if closed := _window_closed(request):
+        return closed
     if not ratelimit.allow("register_per_ip", client_ip(request) or "unknown"):
         return _err("rate_limited", 429)
     form = RegistrationForm(_json(request))

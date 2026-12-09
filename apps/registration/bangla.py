@@ -66,6 +66,11 @@ MESSAGES = {
         "আপনার ইমেইলের ইনবক্স এখনও ভরা, তাই আমাদের কোড আবারও আপনার কাছে পৌঁছায়নি। অন্য একটি ইমেইল ঠিকানা ব্যবহার করুন। অথবা ইমেইল মুছে ট্র্যাশ খালি করুন, তারপর পরে আবার চেষ্টা করুন।",
     "Your inbox was full every time we sent you a code, so we have stopped sending to this address. Please use a different email address.":
         "যতবার আমরা কোড পাঠিয়েছি, প্রতিবারই আপনার ইনবক্স ভরা ছিল, তাই এই ঠিকানায় আর পাঠানো হচ্ছে না। অন্য একটি ইমেইল ঠিকানা ব্যবহার করুন।",
+    "Registration has closed, so the form can't be sent any more.": "নিবন্ধন বন্ধ হয়ে গেছে, তাই ফর্মটি আর পাঠানো যাবে না।",
+    "Registration hasn't opened yet. Please come back when it opens.": "নিবন্ধন এখনও শুরু হয়নি। শুরু হলে আবার আসুন।",
+    "This registration link has expired or has already been used.": "এই নিবন্ধন লিংকটির মেয়াদ শেষ হয়ে গেছে বা এটি আগেই ব্যবহার করা হয়েছে।",
+    "Registration has closed. You can still finish this form: {time} left.": "নিবন্ধন বন্ধ হয়ে গেছে। আপনি এখনও এই ফর্মটি শেষ করতে পারবেন: আর {time} বাকি।",
+    "Registration closes on {closes}.": "নিবন্ধন বন্ধ হবে {closes}।",
     "Send verification code": "যাচাই কোড পাঠান",
     "How to free up space?": "কীভাবে জায়গা খালি করবেন?",
     "Error": "ত্রুটি",

@@ -13,7 +13,7 @@ VIEWER = ORGANISER | {
 ADMIN = VIEWER | {
     "students.edit", "students.delete", "students.export",
     "reference.edit", "schools.edit", "schools.merge",
-    "messages.send", "audit.view",
+    "messages.send", "audit.view", "registration.test",
 }
 SUPER_ADMIN = ADMIN | {"admins.manage", "settings.manage"}
 

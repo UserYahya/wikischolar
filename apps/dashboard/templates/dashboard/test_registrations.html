@@ -1,0 +1,20 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Test registrations{% endblock %}
+{% block content %}
+<header class="page-head"><div>
+  <p class="crumb"><a href="{% url 'dashboard:registration_window' %}">Registration window</a></p>
+  <h1>Test registrations <span class="count">{{ total }}</span></h1>
+  <p class="lede">Made with the form's test mode. They have <code>TEST-</code> IDs and never appear in student lists, statistics, exports or messages.
+    {% if test_until %}Your test mode is on until {{ test_until|time:"H:i" }}.{% endif %}</p>
+</div>
+{% if can_delete and total %}<form method="post" action="{% url 'dashboard:test_registrations_delete' %}">{% csrf_token %}
+  <button class="btn danger">Delete all {{ total }} test registration{{ total|pluralize }}</button></form>{% endif %}
+</header>
+{% if rows %}
+<div class="scroll"><table class="data">
+  <thead><tr><th>ID</th><th>Student</th><th>Email</th><th>District</th><th>School</th><th>Registered</th></tr></thead>
+  <tbody>{% for s in rows %}<tr><td class="wsid">{{ s.wikischolar_id }}</td><td>{{ s.student_name }}</td><td>{{ s.email }}</td>
+    <td>{{ s.district.name }}</td><td>{{ s.school.name }}</td><td class="nowrap">{{ s.created_at|date:"j M Y H:i" }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<p class="empty">No test registrations.</p>{% endif %}
+{% endblock %}

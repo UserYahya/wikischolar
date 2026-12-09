@@ -45,7 +45,7 @@ def _filtered_schools(request):
     by the list and its CSV export so both always show the same schools."""
     status = request.GET.get("status", "active")
     qs = (School.all_objects.filter(is_deleted=status == "removed").select_related("district__region", "thana")
-          .annotate(n=Count("students", filter=Q(students__is_deleted=False))))
+          .annotate(n=Count("students", filter=Q(students__is_deleted=False, students__is_test=False))))
     if status == "active":
         qs = qs.exclude(verification_status="merged")
     elif status and status != "removed":
@@ -316,7 +316,7 @@ def duplicates(request):
         threshold = None
     pairs = ref.find_duplicate_pairs(district_id=district, threshold=threshold)
     counts = dict(School.objects.filter(pk__in={s.pk for a, b, _ in pairs for s in (a, b)})
-                  .annotate(n=Count("students", filter=Q(students__is_deleted=False))).values_list("pk", "n"))
+                  .annotate(n=Count("students", filter=Q(students__is_deleted=False, students__is_test=False))).values_list("pk", "n"))
     return render(request, "dashboard/duplicates.html", {
         "pairs": [(a, b, sim, counts.get(a.pk, 0), counts.get(b.pk, 0)) for a, b, sim in pairs],
         "districts": District.objects.all(), "district": district or "", "threshold": threshold or "",
@@ -385,10 +385,10 @@ def locations(request):
             return redirect("dashboard:locations")
     regions = Region.objects.annotate(n=Count("districts", distinct=True),
                                       s=Count("districts__students", distinct=True,
-                                      filter=Q(districts__students__is_deleted=False)))
+                                      filter=Q(districts__students__is_deleted=False, districts__students__is_test=False)))
     districts = (District.objects.select_related("region")
                  .annotate(th=Count("thanas", distinct=True),
-                           s=Count("students", distinct=True, filter=Q(students__is_deleted=False)))
+                           s=Count("students", distinct=True, filter=Q(students__is_deleted=False, students__is_test=False)))
                  .order_by("region__sort_order", "name"))
     return render(request, "dashboard/locations.html", {
         "regions": regions, "districts": districts, "region_form": region_form, "can_edit": can_edit,
@@ -430,7 +430,7 @@ def district_detail(request, pk):
         except IntegrityError:
             messages.error(request, "A thana with this name already exists in this district.")
         return redirect("dashboard:district", pk=pk)
-    thanas = district.thanas.annotate(s=Count("students", distinct=True, filter=Q(students__is_deleted=False)),
+    thanas = district.thanas.annotate(s=Count("students", distinct=True, filter=Q(students__is_deleted=False, students__is_test=False)),
                                          sc=Count("schools", distinct=True, filter=~Q(schools__verification_status="merged")))
     return render(request, "dashboard/district_detail.html", {
         "district": district, "thanas": ref.sort_areas(thanas), "other_groups": _area_groups(),
