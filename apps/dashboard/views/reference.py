@@ -20,7 +20,7 @@ from apps.reference.models import District, Region, School, Thana
 from ..forms import GOVERNMENT_FIELDS, RegionForm, SchoolDetailsForm
 from .. import advanced
 from . import searches
-from ._util import advanced_context, paginate
+from ._util import advanced_context, order_by_sort, paginate, sort_headers
 
 
 def _english(request, raw):
@@ -30,6 +30,14 @@ def _english(request, raw):
     except ValidationError as exc:
         messages.error(request, exc.messages[0])
         return None
+
+
+# Sortable columns of the Schools list: (key, label, field, first click)
+SCHOOL_SORTS = [
+    ("name", "School", "name", "asc"), ("eiin", "EIIN", "eiin", "asc"), ("thana", "Thana", "thana__name", "asc"),
+    ("district", "District", "district__name", "asc"), ("status", "Status", "verification_status", "asc"),
+    ("source", "Source", "source", "asc"), ("students", "Students", "n", "desc"),
+]
 
 
 def _filtered_schools(request):
@@ -57,8 +65,9 @@ def _filtered_schools(request):
     adv = advanced.normalize("schools", request.GET.get("adv", "") or (saved.query if saved else ""))
     if adv:
         qs = qs.filter(advanced.parse("schools", adv)[0])
-    return qs.order_by("verification_status", "name"), {"status": status, "district": district, "thana": thana,
-                                                         "q": q, "adv": adv}
+    sort = request.GET.get("sort", "")
+    qs = order_by_sort(qs, SCHOOL_SORTS, sort, default=("verification_status", "name"), text_fields=("eiin",))
+    return qs, {"status": status, "district": district, "thana": thana, "q": q, "adv": adv, "sort": sort}
 
 
 @require_perm("schools.view")
@@ -119,6 +128,7 @@ def _school_list_page(request, qs, f):
         "page": page, "qstring": qstring, "districts": District.objects.all(),
         "thanas": ref.areas_of(f["district"]) if f["district"] else [],
         "f": f, "can_edit": request.user.has_perm_code("schools.edit"),
+        "heads": sort_headers(request, SCHOOL_SORTS, f["sort"]),
         **advanced_context(request, "schools", f["adv"]),
     })
 
