@@ -26,12 +26,10 @@ def _status(window, now=None):
     state, close = window.state(now), window.close_time()
     left = None
     if state == "open" and close:
-        d = close - now
-        left = f"{d.days} day{'s' if d.days != 1 else ''} {d.seconds // 3600} h" if d.days else \
-            f"{d.seconds // 3600} h {d.seconds % 3600 // 60} min"
+        left = reg.time_left((close - now).total_seconds())[0]  # the same words the form shows
     after = Student.objects.filter(created_at__gte=close).count() if state == "after" and close else 0
     return {"state": state, "opens": window.opens_at, "closes": close, "left": left, "override": window.override,
-            "after_close": after}
+            "after_close": after, "date_format": reg.WINDOW_DATE_FORMAT}
 
 
 def window_status():

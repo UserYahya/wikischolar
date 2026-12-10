@@ -4,9 +4,9 @@
 <header class="page-head"><h1>Overview</h1></header>
 {% if window and can_students %}
 <p class="notice" role="status"><strong>Registration {% if window.state == "open" %}is open{% elif window.state == "before" %}hasn't opened yet{% else %}is closed{% endif %}</strong>
-  {% if window.state == "open" and window.closes %}: closes {{ window.closes|date:"D j M, H:i" }} ({{ window.left }} left).
-  {% elif window.state == "before" %}: opens {{ window.opens|date:"D j M, H:i" }}.
-  {% elif window.state == "after" and window.closes %}since {{ window.closes|date:"D j M, H:i" }}{% if window.after_close %}; <a href="{% url 'dashboard:students' %}?late=1">{{ window.after_close }} registered after the close</a>{% endif %}.{% endif %}
+  {% if window.state == "open" and window.closes %}: closes {{ window.closes|date:window.date_format }} ({{ window.left }} left).
+  {% elif window.state == "before" %}: opens {{ window.opens|date:window.date_format }}.
+  {% elif window.state == "after" and window.closes %}since {{ window.closes|date:window.date_format }}{% if window.after_close %}; <a href="{% url 'dashboard:students' %}?late=1">{{ window.after_close }} registered after the close</a>{% endif %}.{% endif %}
   <a href="{% url 'dashboard:registration_window' %}">Registration window</a></p>
 {% endif %}
 {% if not email.delivers and can_students %}

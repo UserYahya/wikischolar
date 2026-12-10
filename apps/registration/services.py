@@ -100,6 +100,32 @@ def note_form_opened(request):
         request.session[FORM_STARTED] = timezone.now().timestamp()
 
 
+# One way to write the closing time and the time left, on the form and on the dashboard alike.
+WINDOW_DATE_FORMAT = "D j M Y, g:i A"      # Django template date format: "Sat 12 Dec 2026, 11:59 PM"
+WINDOW_STRFTIME = "%a %-d %b %Y, %-I:%M %p"  # the same, for Python
+
+
+def time_left(seconds):
+    """(English, Bangla) words for a time left, to the minute and never rounded up:
+    "2 days 8 hours", "8 hours 12 minutes", "12 minutes", "less than a minute"."""
+    seconds = max(0, int(seconds))
+    days, rest = divmod(seconds, 86400)
+    hours, minutes = rest // 3600, rest % 3600 // 60
+
+    def en(n, word):
+        return f"{n} {word}{'' if n == 1 else 's'}"
+    if days:
+        parts = [(days, "day", "দিন"), (hours, "hour", "ঘণ্টা")]
+    elif hours:
+        parts = [(hours, "hour", "ঘণ্টা"), (minutes, "minute", "মিনিট")]
+    elif minutes:
+        parts = [(minutes, "minute", "মিনিট")]
+    else:
+        return "less than a minute", "এক মিনিটেরও কম"
+    parts = [p for p in parts if p[0]] or parts[:1]
+    return " ".join(en(n, w) for n, w, _ in parts), " ".join(f"{n} {b}" for n, _, b in parts)
+
+
 def window_message(window, which):
     """The admin's message for "before" or "after", cleaned, with {opens} / {closes} filled in."""
     from django.utils.html import escape
@@ -110,7 +136,7 @@ def window_message(window, which):
         DEFAULT_BEFORE if which == "before" else DEFAULT_AFTER)
 
     def fmt(d):
-        return escape(timezone.localtime(d).strftime("%-d %b %Y, %-I:%M %p")) if d else ""
+        return escape(timezone.localtime(d).strftime(WINDOW_STRFTIME)) if d else ""
     return clean(html).replace("{opens}", fmt(window.opens_at)).replace("{closes}", fmt(window.close_time()))
 
 

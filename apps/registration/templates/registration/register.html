@@ -10,8 +10,8 @@
     <a class="btn-exit" href="{% url 'dashboard:registration_test_mode_stop' %}">Exit test mode</a></div>
   {% elif access == "grace" %}<div class="window-bar grace-bar" role="status" id="graceBar" data-seconds="{{ grace_seconds }}"></div>
   {% elif access == "invite" %}<div class="window-bar invite-bar" role="status">Registration has closed, but this link lets you register. <span class="bn" lang="bn">নিবন্ধন বন্ধ হয়ে গেছে, তবে এই লিংক দিয়ে আপনি নিবন্ধন করতে পারবেন।</span></div>
-  {% elif countdown %}<div class="window-bar countdown-bar" role="status">Registration closes on <strong>{{ countdown.closes|date:"j M Y, g:i A" }}</strong>{% if countdown.days %} ({{ countdown.days }} day{{ countdown.days|pluralize }} left){% else %} (today){% endif %}.
-    <span class="bn" lang="bn">নিবন্ধন বন্ধ হবে <strong>{{ countdown.closes|date:"j M Y, g:i A" }}</strong>{% if countdown.days %} (আর {{ countdown.days }} দিন বাকি){% else %} (আজ){% endif %}।</span></div>{% endif %}
+  {% elif countdown %}<div class="window-bar countdown-bar" role="status" id="countdownBar" data-seconds="{{ countdown.seconds }}">Registration closes on <strong>{{ countdown.closes|date:window_date_format }}</strong> (<span data-left="en">{{ countdown.left_en }}</span> left).
+    <span class="bn" lang="bn">নিবন্ধন বন্ধ হবে <strong>{{ countdown.closes|date:window_date_format }}</strong> (আর <span data-left="bn">{{ countdown.left_bn }}</span> বাকি)।</span></div>{% endif %}
   <div class="intro">
     <h1>Student Registration <span class="bn" lang="bn">শিক্ষার্থী নিবন্ধন</span></h1>
     <p>Complete the form in four steps. At the end you'll get a WikiScholar ID, which you'll need for every WikiScholar activity.

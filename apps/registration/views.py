@@ -87,7 +87,9 @@ def register_page(request):
     countdown = None
     close = window.close_time()
     if access == "open" and close and window.countdown_days and close - now <= timedelta(days=window.countdown_days):
-        countdown = {"closes": timezone.localtime(close), "days": (close - now).days}
+        seconds = int((close - now).total_seconds())
+        left_en, left_bn = services.time_left(seconds)
+        countdown = {"closes": timezone.localtime(close), "seconds": seconds, "left_en": left_en, "left_bn": left_bn}
     test_until = services.test_mode_until(request) if access == "test" else None
     grace = services.grace_until(request, window) if access == "grace" else None
     return render(request, "registration/register.html", {
@@ -97,6 +99,7 @@ def register_page(request):
         "bangla_messages": bangla.MESSAGES,
         "otp_ttl": settings.WIKISCHOLAR["OTP_TTL_MINUTES"],
         "access": access, "countdown": countdown, "test_until": test_until,
+        "window_date_format": services.WINDOW_DATE_FORMAT,
         "grace_seconds": int((grace - now).total_seconds()) if grace else 0,
     })
 

@@ -5,6 +5,17 @@ affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md
 
 
 
+## 2026-12-10
+
+### Fixed
+- **The form and the dashboard said different things about when registration closes.** The dashboard
+  showed "12 Dec, 23:59 (2 days 8 h left)" while the form showed "12 Dec 2026, 11:59 PM (2 days left)",
+  dropping the hours. Both now use the same words and format, e.g. "Sat 12 Dec 2026, 11:59 PM (2 days 8
+  hours left)", in English and Bangla (`registration.services.time_left`, `WINDOW_DATE_FORMAT`). The
+  form's banner counts down live, from the server's time, so a wrong phone clock doesn't matter. Below a
+  day it shows hours and minutes, then minutes. `{opens}` / `{closes}` in the closed-page messages
+  include the weekday too.
+
 ## 2026-12-09
 
 ### Added
