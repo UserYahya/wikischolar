@@ -7,6 +7,14 @@ affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md
 
 ## 2026-12-10
 
+### Changed
+- **Exams Scan page works on slow or broken internet.** Photos are sent at 1600 px, JPEG 0.80
+  (about 200–300 KB instead of 600 KB–1 MB; same reading on simulated photos, including faint,
+  ticked and crossed marks), set by `WS_EXAM_UPLOAD_MAX_SIDE` / `WS_EXAM_UPLOAD_QUALITY`. Every
+  photo is kept on the phone until the server has it and is retried without limit (5 s, 10 s, 30 s,
+  then every minute; paused while offline; one at a time on a slow line), with a bar showing how
+  many are waiting. A reload or crash no longer loses photos.
+
 ### Added
 - **Exams module (offline rounds marked from phone photos).** Dashboard → *Exams*, built as the
   `apps/exams` module of this site (no subdomain) between 6 and 10 December 2026; the dates below

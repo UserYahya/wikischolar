@@ -230,6 +230,10 @@ EXAMS = {
     # The photo reader runs in its own short-lived process, without this app's secrets in its environment.
     "READER_SUBPROCESS": env_bool("WS_EXAM_READER_SUBPROCESS", True),
     "MAX_PHOTO_MB": int(env("WS_EXAM_MAX_PHOTO_MB", "12")),
+    # What the Scan page sends: the photo's long side in pixels and the JPEG quality. 1600 px at 0.80 is
+    # about 200-300 KB a sheet (2600 px at 0.88 was 600 KB-1 MB), for slow connections in exam halls.
+    "UPLOAD_MAX_SIDE": int(env("WS_EXAM_UPLOAD_MAX_SIDE", "1600")),
+    "UPLOAD_QUALITY": float(env("WS_EXAM_UPLOAD_QUALITY", "0.80")),
 }
 
 NOTIFICATIONS = {

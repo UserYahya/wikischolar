@@ -336,7 +336,9 @@ def scan(request, pk):
               .order_by("-id")[:8])
     return render(request, "exams/scan.html", _ctx(request, event, "scan", recent=recent,
                                                    reader_ok=services.reader_available(),
-                                                   paper=services.current_paper(event)))
+                                                   paper=services.current_paper(event),
+                                                   upload_max_side=settings.EXAMS.get("UPLOAD_MAX_SIDE", 1600),
+                                                   upload_quality=settings.EXAMS.get("UPLOAD_QUALITY", 0.8)))
 
 
 @work

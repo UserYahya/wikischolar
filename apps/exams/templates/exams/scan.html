@@ -13,9 +13,12 @@
 {% else %}
 {% if not paper %}<p class="notice">No question paper is uploaded yet. Sheets can be scanned now, but they cannot be marked or submitted until a Super Admin uploads it.</p>{% endif %}
 <div id="scanner" data-upload="{% url 'exams:scan_upload' event.pk %}" data-stats="{% url 'exams:scan_stats' event.pk %}"
-     data-sheet="{% url 'exams:sheets' event.pk %}" data-csrf="{{ csrf_token }}">
+     data-sheet="{% url 'exams:sheets' event.pk %}" data-csrf="{{ csrf_token }}"
+     data-max-side="{{ upload_max_side }}" data-quality="{{ upload_quality|stringformat:'.2f' }}">
   <p class="scan-tally" aria-live="polite"><strong id="t-sheets">{{ c.sheets }}</strong> of {{ c.candidates }} scanned
     · <a href="{% url 'exams:next_sheet' event.pk %}"><strong id="t-open">{{ c.open_items }}</strong> waiting for a person</a></p>
+
+  <p class="scan-pending" id="pending" role="status" hidden></p>
 
   <div class="scan-stage" id="stage" hidden>
     <video id="video" playsinline muted></video>
