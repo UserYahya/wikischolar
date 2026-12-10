@@ -64,6 +64,7 @@ class OpenAndClosedTests(WindowCase):
         page = self.client.get("/")
         self.assertContains(page, '<span data-left="en">2 days 8 hours</span> left')
         self.assertContains(page, '<span data-left="bn">2 দিন 8 ঘণ্টা</span> বাকি')
+        self.assertContains(page, "নিবন্ধন শেষ হবে")
         window(countdown_days=0)
         self.assertNotContains(self.client.get("/"), 'id="countdownBar"')
 
