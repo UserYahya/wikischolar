@@ -100,18 +100,52 @@ def note_form_opened(request):
         request.session[FORM_STARTED] = timezone.now().timestamp()
 
 
+# One way to write the closing time and the time left, on the form and on the dashboard alike.
+WINDOW_DATE_FORMAT = "D j M Y, g:i A"      # Django template date format: "Sat 12 Dec 2026, 11:59 PM"
+WINDOW_STRFTIME = "%a %-d %b %Y, %-I:%M %p"  # the same, for Python
+
+
+def time_left(seconds):
+    """(English, Bangla) words for a time left, to the minute and never rounded up:
+    "2 days 8 hours", "8 hours 12 minutes", "12 minutes", "less than a minute"; Bangla with Bangla digits
+    ("২ দিন ৮ ঘণ্টা")."""
+    seconds = max(0, int(seconds))
+    days, rest = divmod(seconds, 86400)
+    hours, minutes = rest // 3600, rest % 3600 // 60
+
+    def en(n, word):
+        return f"{n} {word}{'' if n == 1 else 's'}"
+    if days:
+        parts = [(days, "day", "দিন"), (hours, "hour", "ঘণ্টা")]
+    elif hours:
+        parts = [(hours, "hour", "ঘণ্টা"), (minutes, "minute", "মিনিট")]
+    elif minutes:
+        parts = [(minutes, "minute", "মিনিট")]
+    else:
+        return "less than a minute", "এক মিনিটেরও কম"
+    from apps.core.utils import to_bn_digits
+    parts = [p for p in parts if p[0]] or parts[:1]
+    return " ".join(en(n, w) for n, w, _ in parts), " ".join(f"{to_bn_digits(n)} {b}" for n, _, b in parts)
+
+
 def window_message(window, which):
-    """The admin's message for "before" or "after", cleaned, with {opens} / {closes} filled in."""
+    """The admin's message for "before" or "after", cleaned, with {opens} / {closes} filled in (English)
+    and {opens_bn} / {closes_bn} (Bangla: "শনিবার, ১২ ডিসেম্বর ২০২৬, রাত ১১:৫৯")."""
     from django.utils.html import escape
 
     from apps.core.richtext import clean
+    from apps.core.utils import bn_datetime
     from .window_defaults import DEFAULT_AFTER, DEFAULT_BEFORE
     html = (window.before_message_html if which == "before" else window.after_message_html) or (
         DEFAULT_BEFORE if which == "before" else DEFAULT_AFTER)
 
     def fmt(d):
-        return escape(timezone.localtime(d).strftime("%-d %b %Y, %-I:%M %p")) if d else ""
-    return clean(html).replace("{opens}", fmt(window.opens_at)).replace("{closes}", fmt(window.close_time()))
+        return escape(timezone.localtime(d).strftime(WINDOW_STRFTIME)) if d else ""
+    def fmt_bn(d):
+        return escape(bn_datetime(d)) if d else ""
+    opens, closes = window.opens_at, window.close_time()
+    return (clean(html).replace("{opens_bn}", fmt_bn(opens)).replace("{closes_bn}", fmt_bn(closes))
+            .replace("{opens}", fmt(opens)).replace("{closes}", fmt(closes)))
 
 
 def start_email_verification(email, *, request):

@@ -70,7 +70,7 @@ MESSAGES = {
     "Registration hasn't opened yet. Please come back when it opens.": "নিবন্ধন এখনও শুরু হয়নি। শুরু হলে আবার আসুন।",
     "This registration link has expired or has already been used.": "এই নিবন্ধন লিংকটির মেয়াদ শেষ হয়ে গেছে বা এটি আগেই ব্যবহার করা হয়েছে।",
     "Registration has closed. You can still finish this form: {time} left.": "নিবন্ধন বন্ধ হয়ে গেছে। আপনি এখনও এই ফর্মটি শেষ করতে পারবেন: আর {time} বাকি।",
-    "Registration closes on {closes}.": "নিবন্ধন বন্ধ হবে {closes}।",
+    "Registration closes on {closes}.": "নিবন্ধন শেষ হবে {closes}।",
     "Send verification code": "যাচাই কোড পাঠান",
     "How to free up space?": "কীভাবে জায়গা খালি করবেন?",
     "Error": "ত্রুটি",

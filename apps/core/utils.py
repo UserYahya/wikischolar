@@ -13,6 +13,36 @@ def to_bn_digits(value):
     return str(value).translate(BN_DIGITS)
 
 
+BN_WEEKDAYS = ("সোমবার", "মঙ্গলবার", "বুধবার", "বৃহস্পতিবার", "শুক্রবার", "শনিবার", "রবিবার")  # Monday first
+BN_MONTHS = ("জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর",
+             "অক্টোবর", "নভেম্বর", "ডিসেম্বর")
+
+
+def bn_part_of_day(hour):
+    """The word said before a 12-hour time in Bangla: ভোর ৫টা, সকাল ৯টা, দুপুর ১টা, বিকাল ৪টা,
+    সন্ধ্যা ৭টা, রাত ১১টা."""
+    if 4 <= hour < 6:
+        return "ভোর"
+    if 6 <= hour < 12:
+        return "সকাল"
+    if 12 <= hour < 15:
+        return "দুপুর"
+    if 15 <= hour < 18:
+        return "বিকাল"
+    if 18 <= hour < 20:
+        return "সন্ধ্যা"
+    return "রাত"
+
+
+def bn_datetime(value):
+    """An aware datetime in Bangladesh time, in Bangla: "শনিবার, ১২ ডিসেম্বর ২০২৬, রাত ১১:৫৯"."""
+    from django.utils import timezone
+    d = timezone.localtime(value)
+    hour12 = d.hour % 12 or 12
+    return to_bn_digits(f"{BN_WEEKDAYS[d.weekday()]}, {d.day} {BN_MONTHS[d.month - 1]} {d.year}, "
+                        f"{bn_part_of_day(d.hour)} {hour12}:{d.minute:02d}")
+
+
 def to_en_digits(value):
     return str(value).translate(EN_DIGITS)
 

@@ -9,11 +9,11 @@
 
 <section class="notice window-status window-{{ status.state }}" role="status">
   {% if status.state == "open" %}
-    <p><strong>Open</strong>{% if status.closes %}: closes {{ status.closes|date:"D j M Y, H:i" }} ({{ status.left }} left){% else %}, with no closing time{% endif %}{% if status.override == "open" %} (opened by hand){% endif %}.</p>
+    <p><strong>Open</strong>{% if status.closes %}: closes {{ status.closes|date:status.date_format }} ({{ status.left }} left){% else %}, with no closing time{% endif %}{% if status.override == "open" %} (opened by hand){% endif %}.</p>
   {% elif status.state == "before" %}
-    <p><strong>Not open yet</strong>: opens {{ status.opens|date:"D j M Y, H:i" }}. Students see the “before” message.</p>
+    <p><strong>Not open yet</strong>: opens {{ status.opens|date:status.date_format }}. Students see the “before” message.</p>
   {% else %}
-    <p><strong>Closed</strong>{% if status.closes %} since {{ status.closes|date:"D j M Y, H:i" }}{% endif %}{% if status.override == "closed" %} (closed by hand){% endif %}. Students see the “after” message.
+    <p><strong>Closed</strong>{% if status.closes %} since {{ status.closes|date:status.date_format }}{% endif %}{% if status.override == "closed" %} (closed by hand){% endif %}. Students see the “after” message.
       {{ status.after_close }} registration{{ status.after_close|pluralize }} since the close (grace time or invite links).</p>
   {% endif %}
   <p class="muted">Times are Bangladesh time. Someone already filling in the form at the close can still finish for {{ window.grace_minutes }} minute{{ window.grace_minutes|pluralize }}.</p>
@@ -49,7 +49,8 @@
     {% for f in form %}{% if f.name == "before_message_html" or f.name == "after_message_html" %}
     <div class="span2">
       <label for="{{ f.id_for_label }}">{{ f.label }}</label>
-      <p class="hint">Write it in English and Bangla. <code>{opens}</code> and <code>{closes}</code> become the date and time. Empty = the default message.</p>
+      <p class="hint">Write it in English and Bangla. <code>{opens}</code> and <code>{closes}</code> become the date and time in English (Sat 12 Dec 2026, 11:59 PM);
+        <code>{opens_bn}</code> and <code>{closes_bn}</code> in Bangla (শনিবার, ১২ ডিসেম্বর ২০২৬, রাত ১১:৫৯). Empty = the default message.</p>
       {{ f }}{{ f.errors }}
       <button class="btn small" formaction="{% url 'dashboard:registration_window_preview' %}" formtarget="_blank" name="which"
               value="{% if f.name == 'before_message_html' %}before{% else %}after{% endif %}">Preview as students see it</button>
@@ -61,8 +62,8 @@
 </form>
 {% else %}
 <dl class="facts">
-  <dt>Opens</dt><dd>{{ window.opens_at|date:"D j M Y, H:i"|default:"Straight away" }}</dd>
-  <dt>Closes</dt><dd>{{ window.closes_at|date:"D j M Y, H:i"|default:"Never" }}</dd>
+  <dt>Opens</dt><dd>{{ window.opens_at|date:status.date_format|default:"Straight away" }}</dd>
+  <dt>Closes</dt><dd>{{ window.closes_at|date:status.date_format|default:"Never" }}</dd>
   <dt>Open or closed</dt><dd>{{ window.get_override_display }}</dd>
 </dl>
 <p class="muted">Only Super Admins can change these.</p>

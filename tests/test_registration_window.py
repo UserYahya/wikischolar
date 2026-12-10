@@ -60,10 +60,53 @@ class OpenAndClosedTests(WindowCase):
         self.assertEqual(self.client.get("/api/registration/email/check/", {"email": "a@gamil.com"}).status_code, 403)
 
     def test_countdown_banner_near_the_end(self):
-        window(closes_at=self.now(days=2, hours=1), countdown_days=3)
-        self.assertContains(self.client.get("/"), "(2 days left)")
+        window(closes_at=self.now(days=2, hours=8, minutes=30), countdown_days=3)
+        page = self.client.get("/")
+        self.assertContains(page, '<span data-left="en">2 days 8 hours</span> left')
+        self.assertContains(page, '<span data-left="bn">২ দিন ৮ ঘণ্টা</span> বাকি')
+        self.assertContains(page, "নিবন্ধন শেষ হবে")
         window(countdown_days=0)
-        self.assertNotContains(self.client.get("/"), "days left")
+        self.assertNotContains(self.client.get("/"), 'id="countdownBar"')
+
+    def test_form_and_dashboard_say_the_same(self):
+        """Same closing time format and same time left on the form and the dashboard (they used to differ:
+        "23:59 (2 days 8 h left)" on the dashboard, "11:59 PM (2 days left)" on the form)."""
+        w = window(closes_at=self.now(days=2, hours=8, minutes=30), countdown_days=3)
+        closes = timezone.localtime(w.closes_at).strftime(reg.WINDOW_STRFTIME)
+        form = self.client.get("/").content.decode()
+        self.client.force_login(self.super)
+        for page in (form, self.client.get("/dashboard/registration-window/").content.decode(),
+                     self.client.get("/dashboard/").content.decode()):
+            self.assertIn(closes, page)
+            self.assertIn("2 days 8 hours", page)
+
+    def test_bangla_dates(self):
+        from datetime import datetime
+
+        from apps.core.utils import bn_datetime
+        at = lambda h, m: timezone.make_aware(datetime(2026, 12, 12, h, m))  # noqa: E731 (a Saturday)
+        self.assertEqual(bn_datetime(at(23, 59)), "শনিবার, ১২ ডিসেম্বর ২০২৬, রাত ১১:৫৯")
+        self.assertEqual(bn_datetime(at(0, 30)), "শনিবার, ১২ ডিসেম্বর ২০২৬, রাত ১২:৩০")
+        self.assertEqual(bn_datetime(at(9, 5)), "শনিবার, ১২ ডিসেম্বর ২০২৬, সকাল ৯:০৫")
+        self.assertEqual(bn_datetime(at(12, 0)), "শনিবার, ১২ ডিসেম্বর ২০২৬, দুপুর ১২:০০")
+        self.assertEqual(bn_datetime(at(15, 30)), "শনিবার, ১২ ডিসেম্বর ২০২৬, বিকাল ৩:৩০")
+        self.assertEqual(bn_datetime(at(18, 45)), "শনিবার, ১২ ডিসেম্বর ২০২৬, সন্ধ্যা ৬:৪৫")
+        # on the form's banner, and in {closes_bn} / {opens_bn}
+        w = window(closes_at=self.now(days=2, hours=8, minutes=30), countdown_days=3)
+        self.assertContains(self.client.get("/"), f"নিবন্ধন শেষ হবে <strong>{bn_datetime(w.closes_at)}</strong>")
+        w = window(opens_at=self.now(days=1), closes_at=self.now(days=9), before_message_html="<p>{opens_bn} | {opens}</p>")
+        self.assertContains(self.client_class().get("/"), f"{bn_datetime(w.opens_at)} | ")
+        window(opens_at=self.now(days=1), before_message_html="")  # the default message uses the Bangla date
+        self.assertContains(self.client_class().get("/"), f"নিবন্ধন শুরু হবে <strong>{bn_datetime(w.opens_at)}</strong>")
+
+    def test_time_left_words(self):
+        cases = {86400 * 2 + 3600 * 8 + 59: ("2 days 8 hours", "২ দিন ৮ ঘণ্টা"),
+                 86400: ("1 day", "১ দিন"), 86400 + 60: ("1 day", "১ দিন"),
+                 3600 * 5 + 60 * 12 + 30: ("5 hours 12 minutes", "৫ ঘণ্টা ১২ মিনিট"),
+                 3600: ("1 hour", "১ ঘণ্টা"), 61: ("1 minute", "১ মিনিট"),
+                 59: ("less than a minute", "এক মিনিটেরও কম"), -5: ("less than a minute", "এক মিনিটেরও কম")}
+        for seconds, words in cases.items():
+            self.assertEqual(reg.time_left(seconds), words, seconds)
 
     def test_override(self):
         window(closes_at=self.now(minutes=-5), override="open")
@@ -127,7 +170,7 @@ class RichTextTests(WindowCase):
         w = RegistrationWindow.current()
         self.assertNotIn("script", w.after_message_html)
         page = self.client_class().get("/").content.decode()
-        self.assertRegex(page, r"Closed on \d{1,2} \w{3} \d{4}, \d{1,2}:\d{2} [AP]M")
+        self.assertRegex(page, r"Closed on \w{3} \d{1,2} \w{3} \d{4}, \d{1,2}:\d{2} [AP]M")
         self.assertTrue(AuditLog.objects.filter(action="registration.window_changed").exists())
 
     def test_close_must_be_after_open_and_viewers_cannot_change(self):

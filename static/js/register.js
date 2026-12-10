@@ -615,6 +615,34 @@
     setTimeout(tick, 0);  // after the rest of this script has run (fmtTime is defined below)
   }
 
+  // "Registration closes on …" banner: the time left, counting down (same words as the server writes,
+  // registration.services.time_left), from the seconds the server gave, so a wrong phone clock doesn't matter.
+  const countdownBar = document.getElementById("countdownBar");
+  if (countdownBar) {
+    const end = Date.now() + Number(countdownBar.dataset.seconds || 0) * 1000;
+    const words = (sec) => {
+      const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+      const en = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+      let parts;
+      if (d) parts = [[d, "day", "দিন"], [h, "hour", "ঘণ্টা"]];
+      else if (h) parts = [[h, "hour", "ঘণ্টা"], [m, "minute", "মিনিট"]];
+      else if (m) parts = [[m, "minute", "মিনিট"]];
+      else return ["less than a minute", "এক মিনিটেরও কম"];
+      const shown = parts.filter((p) => p[0]);
+      const use = shown.length ? shown : parts.slice(0, 1);
+      const bnDigits = (n) => String(n).replace(/[0-9]/g, (c) => "০১২৩৪৫৬৭৮৯"[c]);
+      return [use.map(([n, w]) => en(n, w)).join(" "), use.map(([n, , b]) => `${bnDigits(n)} ${b}`).join(" ")];
+    };
+    const tickLeft = () => {
+      const left = Math.max(0, Math.floor((end - Date.now()) / 1000));
+      const [en, bn] = words(left);
+      countdownBar.querySelector('[data-left="en"]').textContent = en;
+      countdownBar.querySelector('[data-left="bn"]').textContent = bn;
+      if (left > 0) setTimeout(tickLeft, left > 3600 ? 30000 : 1000 * Math.min(30, Math.max(1, left % 60 || 60)));
+    };
+    tickLeft();
+  }
+
   // ---------- big error popup ----------
   let alertReturnFocus = null;
   function showAlert(message, tip, vars) {
