@@ -503,7 +503,13 @@ this site (no separate site or sign-in). The committee's plan and the research b
   in view and the phone is still the photo is taken with a click. The page then says *Done. Put the
   next sheet under the camera* and waits for the next sheet, so a pile is scanned without touching
   the screen. *Take photo* still works at any time, and *Automatic: on / off* switches the automatic
-  photo off (the choice is remembered on that phone). One sheet per
+  photo off (the choice is remembered on that phone). **Slow or no internet in the hall:** each
+  photo is sent at 1600 px on its long side, JPEG 0.80 (about 200–300 KB; `WS_EXAM_UPLOAD_MAX_SIDE`,
+  `WS_EXAM_UPLOAD_QUALITY`), and is kept on the phone (IndexedDB) until the server has answered. A
+  photo that does not get through is tried again after 5, 10, 30, then every 60 seconds, sending pauses
+  while the phone is offline, and a bar says how many photos are waiting. Scanning can go on meanwhile;
+  a reload, a crash or a locked screen loses nothing (the page sends what is waiting when it is opened
+  again, also after signing in again). A photo sent twice is recognised and not counted twice. One sheet per
   photo; each photo is uploaded and read in about a second with a sound and a line on screen:
   **Ready**, **Marks need a person**, **ID needs a person**, **Set needs a person**, *already scanned*, or *photo refused,
   take it again* (blurred, cut off, wrong sheet version; a refused automatic photo is tried once
@@ -864,6 +870,8 @@ The app reads real environment variables first, then a `.env` file next to `mana
 | `WS_EXAM_SCANS_DIR` | `exam-scans/` next to `manage.py` | private folder for photos of answer sheets (personal data). Must survive updates and be backed up; never put it under `static/` |
 | `WS_EXAM_READER_SUBPROCESS` | `1` | read each photo in a separate short-lived Python process (`0` = inside the web process; used by the tests) |
 | `WS_EXAM_MAX_PHOTO_MB` | `12` | largest photo the scan page accepts |
+| `WS_EXAM_UPLOAD_MAX_SIDE` | `1600` | long side, in pixels, of the photo the scan page sends |
+| `WS_EXAM_UPLOAD_QUALITY` | `0.80` | JPEG quality of the photo the scan page sends |
 | `LOG_LEVEL` | `INFO` | |
 
 Templates: `.env.example` (Docker), `docs/cpanel.env.example` (cPanel).

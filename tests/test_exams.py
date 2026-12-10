@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from django.apps import apps as django_apps
+from django.conf import settings
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection, transaction
@@ -229,6 +230,24 @@ class ReaderTests(SimpleTestCase):
         self.assertEqual(res["answers"][9], "M")
         expected = [a for i, a in enumerate(answers) if i not in (4, 9)]
         self.assertEqual([a for i, a in enumerate(res["answers"]) if i not in (4, 9)], expected)
+
+    def test_upload_size_reads_like_full_size(self):
+        """The Scan page sends 1600 px at JPEG 0.80 (EXAMS UPLOAD_*), for slow connections: a 12 MP photo
+        scaled down that far reads exactly like the full-size one, including faint, ticked, crossed and dot marks."""
+        import cv2
+        d = sim.design(100, form_code=3)
+        answers = [(i * 7) % 4 for i in range(100)]
+        kinds = {5: "faint", 17: "tick", 33: "cross", 48: "dot", 71: "partial"}
+        photo = sim.shoot(sim.fill_sheet(d, "004217", answers, seed=6, kinds=kinds), seed=16, out_w=3024, out_h=4032)
+        h, w = photo.shape[:2]
+        f = settings.EXAMS["UPLOAD_MAX_SIDE"] / max(h, w)
+        small = cv2.resize(photo, (round(w * f), round(h * f)), interpolation=cv2.INTER_AREA)
+        data = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, round(settings.EXAMS["UPLOAD_QUALITY"] * 100)])[1]
+        self.assertLess(len(data), 400 * 1024)
+        full = read.read_image(photo, spec.layout(100, 3))
+        sent = read.read_image(cv2.imdecode(data, cv2.IMREAD_COLOR), spec.layout(100, 3))
+        self.assertTrue(full["ok"] and sent["ok"], (full, sent))
+        self.assertEqual((sent["id"], sent["answers"]), (full["id"], full["answers"]))
 
     def test_doubtful_marks_are_flagged_never_guessed(self):
         d = sim.design(20, form_code=3)
@@ -804,7 +823,8 @@ class ScanToResultsTests(ExamBase):
             r = self.client.post(self.url("scan/upload/"), {"photo": SimpleUploadedFile("x.jpg", b"not a photo")})
             self.assertEqual((r.json()["state"], r.json()["reason"]), ("rejected", "decode"))   # the page reads the reason
         page = self.client.get(self.url("scan/"))
-        for part in ("exams/corners.js", "exams/scan.js", 'id="overlay"', 'id="hint"', "Automatic: on"):
+        for part in ("exams/corners.js", "exams/scan.js", 'id="overlay"', 'id="hint"', "Automatic: on",
+                     'data-max-side="1600"', 'data-quality="0.80"', 'id="pending"'):
             self.assertContains(page, part)
         self.assertEqual(Scan.objects.filter(status="rejected").count(), 1)
         self.assertEqual(len(list((self.scans / f"event-{self.event.pk}").glob("*"))), 1)  # only the accepted image is kept

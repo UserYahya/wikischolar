@@ -7,6 +7,11 @@
 //   2. the big button, for a sheet the camera does not take by itself;
 //   3. the phone's own camera app through a file input: works everywhere, also without https.
 // The corner finder (corners.js) only guides the camera. Every photo is read on the server.
+//
+// Slow or lost connections: every photo is kept on the phone (IndexedDB) until the server has
+// answered, and is sent again and again, with a growing wait, until it arrives. A reload, a crash
+// or a locked screen loses nothing: the page sends what is waiting when it is opened again.
+// Sending the same photo twice is safe: the server recognises the same sheet.
 (function () {
   "use strict";
   var root = document.getElementById("scanner");
@@ -26,8 +31,14 @@
   var feed = document.getElementById("feed");
   var feedEmpty = document.getElementById("feed-empty");
   var note = document.getElementById("cam-note");
-  var MAX_SIDE = 2600;      // the reader does not use more than this
-  var PARALLEL = 2;         // photos being sent at the same time
+  var pendingBar = document.getElementById("pending");
+  var MAX_SIDE = parseInt(root.dataset.maxSide, 10) || 1600;      // long side of the photo sent (settings: EXAMS)
+  var QUALITY = parseFloat(root.dataset.quality) || 0.8;          // its JPEG quality
+  var PARALLEL = 2;         // photos being sent at the same time; 1 on a slow line
+  var SLOW_MS = 10000;      // a photo that takes longer than this: send one at a time
+  var TIMEOUT_MS = 90000;   // a request that hangs this long is given up and tried again
+  var WAITS = [5, 10, 30, 60];   // seconds before the next try, growing
+  var waiting = 0;          // photos sleeping before their next try
   var LOOK_MS = 150;        // how often the live view is looked at
   var LOOK_W = 360;         // width of the small frame the corner finder works on
   var STEADY_LOOKS = 3;     // looks in a row without movement before the photo is taken
@@ -106,22 +117,92 @@
     beep(kind);
   }
 
+  // ---- photos kept on the phone until the server has them
+  var store = (function () {
+    var KEY = root.dataset.upload, dbp = null;
+    function open() {
+      if (dbp) return dbp;
+      dbp = new Promise(function (resolve, reject) {
+        if (!window.indexedDB) { reject(new Error("no idb")); return; }
+        var req = window.indexedDB.open("ws-exam-scans", 1);
+        req.onupgradeneeded = function () { req.result.createObjectStore("photos", { keyPath: "id", autoIncrement: true }); };
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { reject(req.error); };
+      });
+      return dbp;
+    }
+    function tx(mode, work) {
+      return open().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          var t = db.transaction("photos", mode), out = work(t.objectStore("photos"));
+          t.oncomplete = function () { resolve(out && out.result !== undefined ? out.result : out); };
+          t.onerror = t.onabort = function () { reject(t.error); };
+        });
+      });
+    }
+    return {
+      put: function (blob, at) {   // the new id, or null when the phone cannot keep it (private mode)
+        return tx("readwrite", function (s) { return s.add({ exam: KEY, blob: blob, at: at }); }).catch(function () { return null; });
+      },
+      drop: function (id) { if (id != null) tx("readwrite", function (s) { s.delete(id); }).catch(function () {}); },
+      all: function () {
+        return tx("readonly", function (s) { return s.getAll(); })
+          .then(function (rows) { return (rows || []).filter(function (r) { return r.exam === KEY; }); })
+          .catch(function () { return []; });
+      }
+    };
+  })();
+
+  function hhmm(t) { var d = new Date(t); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
+
+  function pendingCount() { return queue.length + active + waiting; }
+
+  function showPending() {
+    var n = pendingCount();
+    pendingBar.hidden = n === 0;
+    if (!n) return;
+    var off = navigator.onLine === false;
+    pendingBar.className = "scan-pending" + (off ? " off" : "");
+    pendingBar.textContent = (n === 1 ? "1 photo" : n + " photos") + " waiting to send" +
+      (off ? " — no connection. They are kept on this phone and go as soon as it is back." : ". Keep this page open; you can go on scanning.");
+  }
+
   // ---- sending
   function pump() {
+    if (navigator.onLine === false) { showPending(); return; }
     while (active < PARALLEL && queue.length) send(queue.shift());
+    showPending();
+  }
+
+  function later(job) {           // wait, then put the photo back in line
+    var secs = WAITS[Math.min(job.tries, WAITS.length - 1)];
+    job.tries++;
+    job.row.querySelector(".st").textContent = "Waiting";
+    job.row.querySelector("small").textContent = (navigator.onLine === false ? "No connection. " : "Not sent yet. ") +
+      "Trying again in " + secs + " s; the photo is kept.";
+    waiting++;
+    window.setTimeout(function () { waiting--; queue.push(job); pump(); }, secs * 1000);
   }
 
   function send(job) {
     active++;
+    job.row.querySelector(".st").textContent = "Sending…";
     var data = new FormData();
     data.append("photo", job.blob, "sheet.jpg");
-    fetch(root.dataset.upload, { method: "POST", body: data, credentials: "same-origin",
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var timer = ctrl ? window.setTimeout(function () { ctrl.abort(); }, TIMEOUT_MS) : null;
+    var began = Date.now();
+    fetch(root.dataset.upload, { method: "POST", body: data, credentials: "same-origin", signal: ctrl ? ctrl.signal : undefined,
                                  headers: { "X-CSRFToken": root.dataset.csrf } })
       .then(function (r) {
         if (r.status === 403 || r.status === 401) throw new Error("signin");
+        if (r.status >= 500 || r.status === 408 || r.status === 429) throw new Error("server");   // try again later
         return r.json();
       })
       .then(function (res) {
+        var took = Date.now() - began;
+        PARALLEL = took > SLOW_MS ? 1 : took < SLOW_MS / 3 ? 2 : PARALLEL;
+        store.drop(job.id);        // the server has it: no longer kept on the phone
         fillRow(job.row, res);
         // A photo the reader could not use, of the sheet still lying under the camera: take one
         // more by itself. Not for a sheet of another version: a second photo would say the same.
@@ -132,23 +213,33 @@
       })
       .catch(function (err) {
         if (err && err.message === "signin") {
-          fillRow(job.row, { ok: false, message: "You are signed out. Reload the page and sign in again." });
-        } else if (job.tries < 2) {   // a weak connection: try the same photo again
-          job.tries++;
-          job.row.querySelector(".st").textContent = "Retrying…";
-          queue.push(job);
+          // kept on the phone: after signing in again, this page sends it
+          fillRow(job.row, { ok: false, message: "You are signed out. Sign in again and open this page: the photo is kept and will be sent." });
         } else {
-          fillRow(job.row, { ok: false, message: "No connection. This photo was not sent: take it again." });
+          if (Date.now() - began > SLOW_MS) PARALLEL = 1;
+          later(job);
         }
       })
-      .finally(function () { active--; pump(); });
+      .finally(function () { if (timer) window.clearTimeout(timer); active--; pump(); });
   }
 
   function enqueue(blob, byItself, mark) {
     if (!blob) return;
-    queue.push({ blob: blob, row: addRow(), tries: 0, auto: !!byItself, mark: mark || null });
-    pump();
+    var job = { blob: blob, row: addRow(), tries: 0, auto: !!byItself, mark: mark || null, id: null };
+    store.put(blob, Date.now()).then(function (id) { job.id = id; queue.push(job); pump(); });
   }
+
+  // photos left from before a reload or crash
+  store.all().then(function (rows) {
+    rows.forEach(function (r) {
+      var job = { blob: r.blob, row: addRow(), tries: 0, auto: false, mark: null, id: r.id };
+      job.row.querySelector("small").textContent = "Taken at " + hhmm(r.at) + ", not sent before; sending now.";
+      queue.push(job);
+    });
+    if (rows.length) pump();
+  });
+  window.addEventListener("online", pump);
+  window.addEventListener("offline", showPending);
 
   // ---- scale a picture down to what the reader uses, as a JPEG
   function toJpeg(source, w, h) {
@@ -157,7 +248,7 @@
     canvas.width = Math.round(w * f);
     canvas.height = Math.round(h * f);
     canvas.getContext("2d").drawImage(source, 0, 0, canvas.width, canvas.height);
-    return new Promise(function (resolve) { canvas.toBlob(resolve, "image/jpeg", 0.88); });
+    return new Promise(function (resolve) { canvas.toBlob(resolve, "image/jpeg", QUALITY); });
   }
 
   // ---- the live view: where the corner squares are, and what to tell the examiner
@@ -358,6 +449,6 @@
     }).catch(function () {});
   });
   window.addEventListener("beforeunload", function (ev) {
-    if (queue.length || active) { ev.preventDefault(); ev.returnValue = ""; }
+    if (pendingCount()) { ev.preventDefault(); ev.returnValue = ""; }
   });
 })();
