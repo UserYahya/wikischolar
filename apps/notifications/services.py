@@ -6,6 +6,7 @@ one message) is recorded on that log row and never raised to the caller, so
 an SMS outage cannot break email delivery or registration.
 """
 import hmac
+import logging
 import re
 import time
 from dataclasses import dataclass, field
@@ -21,6 +22,8 @@ from apps.core import audit, ids
 from . import html_email
 from .models import (Channel, EmailBatch, EmailSettings, EmailSuppression, EmailTemplate, NotificationLog, SmsBatch,
                      SmsSettings)
+
+logger = logging.getLogger("apps.notifications.email")
 
 _providers = {}
 
@@ -80,6 +83,9 @@ def _deliver(log, body, subject="", html=None, via_backup=False):
     log.sent_at = timezone.now() if result.ok else None
     log.status_updated_at = timezone.now()
     log.save()
+    if log.channel == Channel.SMS:  # an empty MiM SMS balance is noticed at once (sms_balance)
+        from . import sms_balance
+        sms_balance.note_result(log)
     return log
 
 
@@ -226,12 +232,13 @@ def send_transactional_email(kind, to, subject, body, student=None, html=None, r
     return _deliver(log, body, subject, html=html, via_backup=via_backup)
 
 
-def send_transactional_sms(kind, to, body, student=None):
+def send_transactional_sms(kind, to, body, student=None, resend_of=None):
     """One SMS to one number (e.g. the registration confirmation); the result is on the log row,
-    including set-up problems (e.g. saved SMS credentials that can't be read), which are never raised."""
+    including set-up problems (e.g. saved SMS credentials that can't be read), which are never raised.
+    `resend_of`: the earlier (failed) log this one sends again."""
     log = NotificationLog.objects.create(
         channel=Channel.SMS, kind=kind, destination=to, student=student,
-        wikischolar_id=student.wikischolar_id if student else "")
+        wikischolar_id=student.wikischolar_id if student else "", resend_of=resend_of)
     try:
         return _deliver(log, body)
     except Exception as exc:
@@ -241,9 +248,10 @@ def send_transactional_sms(kind, to, body, student=None):
         return log
 
 
-def send_system_email(key, kind, to, values, student=None, resend_of=None, via_backup=False):
-    """Send a registered system email (text + HTML) to one address."""
+def send_system_email(key, kind, to, values, student=None, resend_of=None, via_backup=False, subject_prefix=""):
+    """Send a registered system email (text + HTML) to one address. `subject_prefix`, e.g. "[TEST] "."""
     subject, body = render_system_email(key, values)
+    subject = subject_prefix + subject
     return send_transactional_email(kind, to, subject, body, student=student,
                                     html=render_system_email_html(key, values), resend_of=resend_of,
                                     via_backup=via_backup)
@@ -288,7 +296,9 @@ def email_backup_status():
     Failures are only tracked while a backup service is switched on."""
     from . import failover
     backup = EmailSettings.backup()
-    return {"backup": backup, "failure": failover.status() if backup else None}
+    cooldowns = failover.cooldowns() if backup else []
+    return {"backup": backup, "failure": failover.status() if backup else None, "cooldowns": cooldowns,
+            "cooling": [c for c in cooldowns if c["active"]]}
 
 
 def sms_delivery():
@@ -536,7 +546,64 @@ def apply_delivery_event(channel, provider_message_id, status, error=""):
         for log in logs:  # a hard bounce: never send to this address again (until an admin removes it)
             EmailSuppression.objects.get_or_create(email=log.destination.strip().lower(), defaults={
                 "reason": error[:500], "provider": log.provider, "notification": log})
-    return logs.update(status=mapping[status], error=error[:500], status_updated_at=timezone.now())
+    full = []
+    if status == "failed" and channel == Channel.EMAIL and error.startswith("SoftBounce:"):
+        full = sorted({log.destination.strip().lower() for log in logs})
+    blocked = []
+    if status == "failed" and channel == Channel.EMAIL and error.startswith("Blocked:"):
+        blocked = list(logs.filter(provider="django-mail"))  # sent by the main service, not the backup
+    count = logs.update(status=mapping[status], error=error[:500], status_updated_at=timezone.now())
+    for email in full:  # the same inbox full again and again: stop sending to it (inbox_full_check)
+        try:
+            inbox_full_check(email)
+        except Exception:
+            logger.exception("Inbox full: could not check the bounces of %s", email)
+    if blocked:
+        from . import failover
+        for log in blocked:  # many blocks in a short time: the main service cools down (failover.note_block)
+            try:
+                failover.note_block(log)
+            except Exception:
+                logger.exception("Email cooldown: could not count the block of log %s", log.pk)
+    return count
+
+
+INBOX_FULL_REASON = "Inbox full"  # the start of EmailSuppression.reason for an address added by inbox_full_check
+
+
+def inbox_full_bounces(email, hours=None):
+    """The "inbox full" bounces (Postmark SoftBounce) of emails to this address within the counting
+    time (InboxFullSettings.within_hours), oldest first."""
+    from datetime import timedelta
+
+    from .models import InboxFullSettings
+    hours = hours or InboxFullSettings.current().within_hours
+    return list(NotificationLog.objects.filter(
+        channel=Channel.EMAIL, destination__iexact=email.strip(), status=NotificationLog.Status.FAILED,
+        error__startswith="SoftBounce:", created_at__gte=timezone.now() - timedelta(hours=hours))
+        .order_by("created_at"))
+
+
+def inbox_full_check(email):
+    """After `block_after` inbox-full bounces the address goes on the bounced list (nothing more is sent
+    to it until an admin removes it), with the reason. Returns the new EmailSuppression or None."""
+    from .models import InboxFullSettings
+    rule = InboxFullSettings.current()
+    if not rule.block_after:
+        return None
+    bounces = inbox_full_bounces(email, rule.within_hours)
+    if len(bounces) < rule.block_after:
+        return None
+    first, last = timezone.localtime(bounces[0].created_at), timezone.localtime(bounces[-1].created_at)
+    reason = (f"{INBOX_FULL_REASON}: {len(bounces)} codes or emails bounced because the inbox was full "
+              f"({first:%d %b %H:%M}–{last:%H:%M}). Added automatically after {rule.block_after} such bounces "
+              f"within {rule.within_hours} hours. Remove it when the student says the inbox has space again.")
+    sup, created = EmailSuppression.objects.get_or_create(email=email.strip().lower(), defaults={
+        "reason": reason, "provider": "inbox-full", "notification": bounces[-1]})
+    if created:
+        audit.record("messages.suppression_inbox_full", entity=sup, actor_type="system",
+                     meta={"email": sup.email, "bounces": len(bounces)})
+    return sup if created else None
 
 
 def remove_suppression(sup, *, request):

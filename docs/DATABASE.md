@@ -21,6 +21,7 @@ erDiagram
     schools ||--o{ students : attends
     students ||--o{ edit_history : "field changes"
     students |o--o{ email_verifications : "verified by"
+    registration_invites |o--o{ students : "late registration"
     students ||--o{ notification_logs : receives
     email_batches ||--o{ notification_logs : "recipients"
     sms_batches ||--o{ notification_logs : "recipients"
@@ -260,14 +261,18 @@ erDiagram
 | | `thanas` | The government's thana list (BANBEIS e-survey 2024) plus newer upazilas, cantonments and one "Other thana" per district. Unique `(district_id, name)`; also unique `(id, district_id)` to support the composite FK. Called `upazilas` until migration `reference.0006` (Oct 2026). |
 | | `schools` | Canonical list + pending registrant entries; merged rows are kept and point to `merged_into_id`. Names are stored in capitals. Government data from the BANBEIS list (`import_banbeis_schools`): `eiin` (unique when set, 6 digits — `school_eiin_uniq`, `school_eiin_six_digits`), `division`, `institute_type`, `education_level`, `management`, `mpo`, `institute_for`, `geographical_position`, `area_status`, `post_office`, `email`; blank when unknown. |
 | | `school_aliases` | Alternate spellings; unique per school on the normalised text. |
-| Registration | `students` | Region is not stored — derived via `district.region_id`. No date of birth (column dropped in migration `registration.0006`, October 2026). `section` is optional; `heard_from` is the "How did you hear about WikiScholar?" answer (empty for older rows). |
+| Registration | `students` | Region is not stored — derived via `district.region_id`. No date of birth (column dropped in migration `registration.0006`, October 2026). `section` is optional; `heard_from` is the "How did you hear about WikiScholar?" answer (empty for older rows). `is_test` marks a registration made with the form's test mode (`TEST-` ID, hidden by the default manager); `invite_id` the late-registration link used, if any. |
+| | `registration_window` | One row (pk 1): when the public form opens and closes (`opens_at`, `closes_at`), the `override` (auto / open / closed, with `override_closed_at`), `grace_minutes`, `countdown_days`, and the cleaned rich-text messages shown before and after (`before_message_html`, `after_message_html`). |
+| | `registration_invites` | Late-registration links: `token` (unique), `note`, `max_uses`, `uses`, `expires_at`, `revoked_at`, `created_by`. A student registered through one has `students.invite_id`. |
 | | `email_verifications` | OTP attempts; UUID PK so IDs are unguessable. |
 | | `edit_history` | One row per changed field; rows from one save share `change_set`. Append-only. |
 | Dashboard | `saved_searches` | Advanced searches saved by admins and shared with everyone who can see that list: `entity` (students / schools), `name` (unique per entity among live rows), `description`, `query` (JSON, re-checked whenever it runs), `created_by`, `updated_by`. Archived, never deleted. |
 | Notification | `email_batches`, `sms_batches` | One per bulk send, with an admin-chosen `name` (indexed, for search and the Students "Message history" filter); the filter used is stored as JSON. |
-| | `notification_logs` | One row per recipient per attempt (also OTP and confirmation emails, the confirmation SMS, and the change notice an admin can send after editing a student, `kind = 'change'`). `status` queued → sent → delivered, or failed / bounced ("not delivered"); `provider_message_id` is what delivery webhooks match (our Message-ID for SMTP, Brevo's `messageId` for the Brevo API). Queued rows are claimed with `SELECT … FOR UPDATE SKIP LOCKED`, so parallel senders never send one twice. |
+| | `notification_logs` | One row per recipient per attempt (also OTP and confirmation emails, the confirmation SMS, the change notice an admin can send after editing a student, `kind = 'change'`, and alert emails to Super Admins such as the low SMS balance warning, `kind = 'alert'`). A resent message points at the original with `resend_of`. `status` queued → sent → delivered, or failed / bounced ("not delivered"); `provider_message_id` is what delivery webhooks match (our Message-ID for SMTP, Brevo's `messageId` for the Brevo API). Queued rows are claimed with `SELECT … FOR UPDATE SKIP LOCKED`, so parallel senders never send one twice. |
 | | `email_templates` | Super Admin wording of system emails, one row per registered key. "Reset to default" sets `is_customized=false` (no delete); changes are audited with before/after text. |
-| | `email_settings`, `sms_settings` | One row each (pk 1), plus the optional backup email service (`email_settings` pk 2, used when the main service fails to send): provider credentials entered by a Super Admin. Secrets are Fernet-encrypted and never audited; `is_active` decides whether they override the env settings. |
+| | `inbox_full_settings` | One row (pk 1): waits after the 1st, 2nd and later inbox-full bounces of the same address, and after how many bounces within how many hours it goes on the bounced list (`email_suppressions`, provider `inbox-full`). |
+| | `email_cooldown_settings` | One row (pk 1): when receiving servers keep blocking the main email service, how many blocks within how many minutes start a cooldown, how long it lasts, and when every provider cools down (`apps/notifications/failover.py`). The cooldowns themselves are kept in the cache. |
+| | `email_settings`, `sms_settings` | One row each (pk 1), plus the optional backup email service (`email_settings` pk 2, used when the main service fails to send): provider credentials entered by a Super Admin. Secrets are Fernet-encrypted and never audited; `is_active` decides whether they override the env settings. `sms_settings.balance_alert_below` (Taka, default 1000) and `balance_alert_email`: the MiM SMS low-balance warning (`notifications/sms_balance.py`; the readings themselves are kept in the cache). |
 | | `email_suppressions` | Addresses that hard-bounced (from the Postmark or Brevo webhook). Every later email to one is not sent (log: failed, "hard-bounced"), and the registration form refuses it. Admins remove a row with *Allow again* on Messaging → Bounced emails (audited). |
 | Exams | `exam_sheet_designs` | Answer-sheet versions: title, number of questions, letters, ink, instructions; `set_count` (1 = no set code on the sheet, 2–4 = that many set bubbles); `form_code` (unique, 1–255) is the number printed on the sheet; `locked_at` set = no more changes. |
 | | `exam_events` | One exam: name, region (null = national), venue, `starts_at`, `ends_at`, the sheet design, question count, `set_count` (1 = one paper, 2–4 = that many sets), marks for correct / wrong, `status` open → submitted → final, sheets counted by hand, who submitted and finalised. Archived with `is_archived`, never deleted. |
@@ -295,6 +300,12 @@ archived rows (`all_objects` shows them).
 
 **Append-only history.** `ws_append_only()` rejects `UPDATE` and `DELETE` on `audit_logs`,
 `edit_history` and `exam_decisions`.
+
+**Test registrations are the one exception** (migration `registration.0016`). On `students`,
+`notification_logs` and `edit_history` the triggers call `ws_forbid_delete_unless_test()` /
+`ws_append_only_unless_test()` instead, which refuse exactly as before except a `DELETE` of a student
+with `is_test = true` or of a row whose `student_id` is such a student. `UPDATE` of `edit_history` is still
+refused.
 
 **Checks and keys.**
 * `student_phone_bd_format` — `phone ~ '^01[3-9][0-9]{8}$'` (stored normalised, 11 digits).

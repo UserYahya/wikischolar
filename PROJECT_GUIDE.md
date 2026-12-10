@@ -36,7 +36,7 @@ Analytics) will plug into the same app.
 |---|---|---|
 | 1. Student & guardian | **required guardian declaration** (Youth Safety Policy: the guardian fills in the form: "I am the guardian of the student named below and I am filling in this form on their behalf"), name, gender, guardian name, relation (Father / Mother / Other + typed relation). **Date of birth is not collected** (removed in October 2026, column dropped) | "Other" requires the typed relation; the declaration is stored as `filled_by = guardian` + `guardian_declared_at` |
 | 2. School details | district → region (automatic) → **thana / upazila** (labelled "Thana / Upazila" · থানা / উপজেলা: the list holds metropolitan thanas in the cities and upazilas elsewhere; the plain group is headed "Thanas & upazilas"; the code and database still call every row a `thana`), school (typeahead), class + **section** (labelled "(if any)": "only if the class has sections"), class roll and/or student ID (labelled "(if any)": many students have none) | the thana must be in the district; class 6–10 only; roll **or** SID required; **class roll is numbers only** (Bangla digits become 0–9, other characters are dropped as you type and refused by the server); section is English text; while typing (from the **3rd letter**; with 1–2 letters a hint asks for more), **only approved (verified) schools** are suggested, from **the whole district** (a student may attend a school in another thana), each with its thana, the student's own thana first; a school picked from the list may be in any thana of the district, but a typed name is matched only within the chosen thana (common names repeat across thanas); a school not in the list is added as *pending* for staff to approve |
-| 3. Contact & email | BD mobile number, email + 6-digit OTP | phone `^01[3-9]\d{8}$` (accepts `+880`, spaces, dashes, Bangla digits); instant email typo hint ("Did you mean …@gmail.com?", also for `gmailcom`, `gmail,com`, `email.com`, `mail.com`); addresses that can't be real are refused, not just warned about (`gamil.com`, `gmail.con`, `gmail.compaulbd`, a Gmail name with `_` or `-`, a domain that doesn't exist in DNS); the code is sent **by email only** and the form tells students to check Spam/Junk; if the code email hard- or soft-bounces (address doesn't exist, inbox full), the code screen says so in plain words within about a minute and reopens "Send verification code" (ISP blocks are not shown: the code is resent through the backup); **one action at a time**: "Send verification code", then "Verify code", is the solid button, and "Next step" only appears once the email is verified (until then the bar says "Verify your email to continue.", and Enter sends the code); **one email per student**: an address already used by an active student is refused on "Send verification code" ("already registered… use a different email address") and again on submit |
+| 3. Contact & email | BD mobile number, email + 6-digit OTP | phone `^01[3-9]\d{8}$` (accepts `+880`, spaces, dashes, Bangla digits); instant email typo hint ("Did you mean …@gmail.com?", also for `gmailcom`, `gmail,com`, `email.com`, `mail.com`); addresses that can't be real are refused, not just warned about (`gamil.com`, `gmail.con`, `gmail.compaulbd`, a Gmail name with `_` or `-`, a domain that doesn't exist in DNS); the code is sent **by email only** and the form tells students to check Spam/Junk; if the code email hard- or soft-bounces (address doesn't exist, inbox full), the code screen says so in plain words within about a minute and reopens "Send verification code" (ISP blocks are not shown: the code is resent through the backup); after an **inbox-full** bounce the same address waits before the next code, longer each time (4, 15, then 60 minutes, counted from the bounce report, with a stronger "use a different email address" message from the 2nd), and after **5** such bounces within 24 hours it goes on the bounced list with the reason "Inbox full: …" and the form asks for a different address (all set on Dashboard → Bounced emails, `inbox_full_settings`); **one action at a time**: "Send verification code", then "Verify code", is the solid button, and "Next step" only appears once the email is verified (until then the bar says "Verify your email to continue.", and Enter sends the code); **one email per student**: an address already used by an active student is refused on "Send verification code" ("already registered… use a different email address") and again on submit |
 | 4. Consent & submit | **"How did you hear about WikiScholar?"** dropdown (Social media · Google or YouTube ad · Notice on Wikipedia · Teacher or school announcement · Banner / leaflet etc. · Wikipedia volunteers came to our school · Somewhere else), Youth Safety Policy consent (links to `WS_POLICY_URL`, default `https://wikischolar.bd/youth-policy`), **photo permission** (Youth Safety Policy 4.5: "I give permission for my child to be photographed at offline events", unticked by default and not marked optional), optional email updates opt-in | survey answer and consent required; photo permission is stored as `photo_consent` + `photo_consent_at` (DB check keeps them together), shown on the student page ("Photos at offline events"), filterable ("Photos allowed at offline events", advanced search), exported, and editable by admins when a guardian gives or withdraws it later (edit history); the survey answers are counted on the dashboard Overview |
 
 * **Thana: the government's list.** Districts and thanas come from the BANBEIS institution list
@@ -253,6 +253,32 @@ Analytics) will plug into the same app.
     no SQL is built from text. Limits: 10 groups, 20 conditions, 200-character text. An invalid
     condition is left out and shown as a notice, never run. A search stops after 5 s
     (`statement_timeout`). Each search is described in plain English above the results.
+* **Registration window** (Students group; Super Admin edits, Viewers and Admins see it): when the
+  public form is open. Opening and closing date and time (Bangladesh time, either may be empty), an
+  *Open or closed* switch (*Follow the times* / *Open now* / *Closed now*), the grace time (default 15
+  minutes), from how many days before the close the form shows "Registration closes on …" (default 3),
+  and the two messages shown when it is closed, written in a rich-text editor (`static/js/richtext.js`;
+  cleaned by `apps/core/richtext.py` with `nh3`; `{opens}` and `{closes}` are filled in; empty = the
+  default bilingual message in `registration/window_defaults.py`). Saved in `registration_window` (one
+  row, cached 30 s); every change is audited (`registration.window_changed`).
+  * **The server decides** (`registration.services.form_access`): the page and every API step
+    (check, send code, verify, submit) answer *open*, *test*, *invite*, *grace*, *before* or *after*.
+    Outside the window the page is `registration/closed.html` (noindex) and the APIs return 403
+    `not_open_yet` / `registration_closed` with the message.
+  * **Grace time**: opening the form while it is open stores `ws_form_started` in the session; such a
+    browser may finish until the close + grace minutes (a countdown bar shows). *Closed now* counts from
+    the moment it was switched (`override_closed_at`).
+  * **Test mode** (`registration.test`: Admin, Super Admin): *Open the form in test mode* sets
+    `ws_test_until` in the admin's session for 2 hours. Test registrations have `is_test = true`, a
+    `TEST-<year>-NNNNNN` ID (own counter, so no `WS-` number is used up), `[TEST]` email subjects and no
+    SMS; `Student.objects` leaves them out, so they never count anywhere (`all_objects` includes them).
+    *Test registrations* lists them; *Delete all test registrations* (`students.delete`) removes them
+    and their emails and edit history for good (audited `registration.test_registrations_deleted`).
+  * **Late-registration links** (Super Admin): `registration_invites` rows with a note, expiry and
+    number of uses; `/?invite=<token>` keeps the token in the session and opens the form while closed.
+    The student records the link (`students.invite_id`). Revocable; audited.
+  * The Overview shows the state; Students has *Registered after the close (grace time or invite link)*
+    (`?late=1`).
 * **Saved searches** (shared): *Save as new search* (name + optional note) stores the current
   conditions (`saved_searches`). Every admin who can see that list sees them in the *Saved searches*
   dropdown and on **Students → Saved searches**, and opening one (`?saved=<id>`) runs its latest
@@ -307,6 +333,20 @@ Analytics) will plug into the same app.
   **Reply-to** (pre-filled with `info@wikischolar.bd`; every email, including OTP, confirmation and
   bulk, carries it; blank falls back to `WS_REPLY_TO`); MiM SMS credentials. Secrets stored
   encrypted. Test email, test SMS, MiM SMS balance.
+* **SMS balance warning** (`apps/notifications/sms_balance.py`; same page, SMS section): the worker
+  (`send_queued`) reads the MiM SMS balance every 30 minutes and keeps it in the cache. The card shows the
+  amount, the expiry date, and "about N SMS left (≈ X days)", where cost per SMS is the drop in balance
+  divided by the SMS sent between two readings.
+  * **Levels:** *low* (below `sms_settings.balance_alert_below`, default ৳1,000), *empty* (an SMS failed with
+    "MiM SMS 216: Insufficient Balance": noticed at once, ends with the next successful SMS) and
+    *expiring* (within 14 days).
+  * **Warnings:** each level shows on the Overview and emails every Super Admin (kind `alert`), at most once
+    per level every 6 hours (`balance_alert_email` turns the email off). Changes are audited
+    (`settings.sms_alert_changed`).
+  * **Missed confirmations:** the Overview counts students whose confirmation SMS failed for lack of balance
+    and haven't had an SMS since. *Resend them* (`messages.send`) sends their confirmation SMS again to their
+    current phone, with `resend_of` set. It runs for up to 60 seconds per click and stops at the first
+    failure; audited as `messages.confirmation_sms_resent`.
 * **Backup email service** (same page, section *Backup email service*): a second saved service
   (`email_settings` row 2; never the console) that takes over when the main one fails to send.
   * **When:** any error from the main service: an SMTP refusal such as Google's `550` (sending
@@ -327,6 +367,16 @@ Analytics) will plug into the same app.
     only (`retry_blocked_codes`): within 15 minutes of the block, once, only if it is still the
     address's newest code and has more than 2 minutes left. The open form keeps working, and the main
     service is not rested for it.
+  * **Cooldown after repeated blocks:** when one receiving provider (Gmail, Yahoo, Outlook / Hotmail,
+    or any other domain) blocks 5 emails of the main service within 10 minutes, emails to that
+    provider go only through the backup for 30 minutes; other providers keep the main service. When 2
+    providers are cooling down at once, or 8 blocks from any providers arrive within 10 minutes, every
+    email skips the main service. Afterwards the main service is used again; only blocks of emails
+    created after a cooldown ended count, so late reports never extend or restart one. If the backup
+    fails during a cooldown the main service is still tried and the page shows "Both services are
+    failing". All numbers are set in *Cooldown after repeated blocks* (`email_cooldown_settings`), with
+    *End now* per cooldown; nothing happens without a backup. Code: `failover.note_block` (called from
+    the webhook), `failover.cooling_for` (used when sending).
   * **Visibility:** a notice on this page and on the Overview while the main service is failing
     (its last answer, when it is tried again, *Try the main service again now*); saving the main
     settings also ends the rest. Each service has its own *Send test* button; tests never fail over.
@@ -367,6 +417,10 @@ this site (no separate site or sign-in). The committee's plan and the research b
   photo of a filled test print and shows what was read. *Lock* the version before the bulk print:
   a locked design can't be changed (copy it to make the next version; each version has its own
   number printed on the sheet as black cells, so an old sheet is never read with the wrong layout).
+* **Who can be on an exam's list.** Registered students only. Archived records and **test
+  registrations** (made in the form's test mode, `TEST-…` IDs) are not found by ID, by name or by a
+  guardian's phone or email: a test registration can be deleted for good, and an exam's list must
+  never point at a student who can vanish.
 * **An exam** has a name, region (or national), venue, start and end time (Bangladesh time), the
   **number of questions** (5–100), the **number of sets** (1–4), the answer sheet and the marks for
   a correct answer and taken away for a wrong one (0 = no negative marking). The answer sheet can be
@@ -504,8 +558,8 @@ this site (no separate site or sign-in). The committee's plan and the research b
 | **Examiner** (assigned exams only) | the Exams pages of the exams a Super Admin assigned them to: attendance, scanning, deciding flagged marks, results of that exam; the lead examiner also submits (`exams.work`). No student list, schools, messages, statistics or settings; never the question paper or the answer key |
 | **Organiser** (statistics only) | the Overview and Statistics pages only: totals, registrations over time, breakdowns by region, district, gender, class, guardian and consent (`stats.view`). No student records, names, contact details, schools, messages or settings; the Overview hides links and to-do notices for them, and every other page answers 403 |
 | **Viewer** | + read and filter students, schools, locations, messages |
-| **Admin** | + edit/archive/export students, edit schools & locations, merge schools, send messages, read audit log |
-| **Super Admin** | + manage admins, email & SMS settings, system email wording; set up exams, answer sheets, question papers and examiners, see the answer key after the exam, change a read answer with a reason, make results final or reopen an exam (`exams.manage`) |
+| **Admin** | + edit/archive/export students, edit schools & locations, merge schools, send messages, read audit log, test the form in test mode |
+| **Super Admin** | + manage admins, email & SMS settings, system email wording, the registration window and late-registration links; set up exams, answer sheets, question papers and examiners, see the answer key after the exam, change a read answer with a reason, make results final or reopen an exam (`exams.manage`) |
 
 ---
 
@@ -579,6 +633,8 @@ These are enforced in code **and** in the database; changes must keep them true.
 * **Nothing is hard-deleted.** Students, schools, locations and admins are soft-deleted
   (`is_deleted`); DB triggers refuse `DELETE` on key tables. `audit_logs` and `edit_history`
   are append-only (triggers refuse `UPDATE`/`DELETE`).
+  The one exception: test registrations (`students.is_test`, made with the form's test mode) and their
+  emails and edit history may be deleted (migration `registration.0016`).
 * **WikiScholar ID**: `WS-<year>-<6-digit sequence>`, e.g. `WS-2027-000001`. The year is the
   programme year `WS_ID_YEAR` (default 2027; empty = calendar year). Allocated atomically from
   `id_sequences`; never changes once issued.
@@ -624,13 +680,15 @@ These are enforced in code **and** in the database; changes must keep them true.
 | `/dashboard/messages/?q=&channel=&problems=1` | Messages list and its filters |
 | `/dashboard/messages/<code>/?status=not_delivered&q=` | batch page; `…/recipients.csv` (same filters), `…/send/` (POST, next chunk), `…/resend/` (POST) |
 | `/dashboard/students/?msg_batch=<code>&msg_batch_mode=sent\|not_sent\|not_delivered` | students by message history (also `&filled_by=student\|guardian`) |
+| `/?invite=<token>` | late-registration link: opens the form after the close (kept in the session) |
+| `/dashboard/registration-window/` | Registration window; `…/preview/` (POST), `…/test/start/` (POST), `…/test/stop/`, `…/test-registrations/` (+ `delete/`, POST), `…/invites/new/`, `…/invites/<id>/revoke/` (POST) |
 | `/dashboard/settings/system-emails/` | System emails (Super Admin) |
 | `/dashboard/account/password/` | change your own password (any admin) |
 | `/dashboard/exams/` | exams the signed-in person may open; `new/`, `<id>/` (overview), `<id>/edit/`, `<id>/candidates/`, `<id>/register.pdf`, `<id>/attendance/`, `<id>/examiners/` |
 | `/dashboard/exams/<id>/paper/` | upload the questions (Super Admin); `paper/questions.pdf` (an exam without sets), `paper/questions-set-<n>.pdf` (set 1–4 of an exam with sets), `paper/key/` (after the end time only); `/dashboard/exams/questions-template.xlsx` |
 | `/dashboard/exams/<id>/message/` | email or SMS to a group of the exam's students (`?group=all\|present\|absent\|unmarked\|result\|top&top=10&channel=email\|sms`); needs `exams.manage` and `messages.send` |
-| `/dashboard/exams/<id>/scan/` | scan page; `scan/upload/` (POST one photo, JSON answer), `scan/stats/` |
-| `/dashboard/exams/<id>/sheets/` | scanned sheets; `sheets/next/` (next one waiting), `sheets/<n>/` (decide), `sheets/<n>/image.jpg` (the photo, signed-in and exam-scoped) |
+| `/dashboard/exams/<id>/scan/` | scan page (live corner finder, automatic photo); `scan/upload/` (POST one photo, JSON answer; a refusal carries `reason`), `scan/stats/` |
+| `/dashboard/exams/<id>/sheets/` | scanned sheets; `sheets/next/` (next one waiting), `sheets/<n>/` (decide; a decision posted with `X-Requested-With: fetch` is answered in JSON, so the page does not reload), `sheets/<n>/image.jpg` (the photo, signed-in and exam-scoped) |
 | `/dashboard/exams/<id>/submit/`, `<id>/results/`, `<id>/results/download.xlsx` or `.csv` | submit, results, downloads (`?contacts=1` adds guardian phone and email for those who may export students) |
 | `/dashboard/exams/sheets-design/` | answer-sheet designs (Super Admin): `new/`, `<id>/`, `<id>/sheet.pdf`, `<id>/sheet.png`, `<id>/test/` |
 
@@ -873,7 +931,7 @@ requirements changed), `migrate`, `collectstatic --noinput`, then Restart.
 ```sh
 DJANGO_DEBUG=1 python manage.py test tests
 ```
-471 tests in `tests/`, run against **real PostgreSQL** (the integrity rules live in the
+544 tests in `tests/`, run against **real PostgreSQL** (the integrity rules live in the
 database). They cover the full registration flow, OTP, typo hints, English-only rules, school
 resolution, DB constraints and triggers, permissions on every page, edits and history,
 archive/restore, filters, batches, CSV export, bulk email/SMS, email & SMS settings (with a
@@ -956,7 +1014,8 @@ apps/dashboard/                   staff UI: views/, templates/dashboard/, filter
 apps/exams/                       offline rounds: models, services.py (all rules), views, forms, xlsx.py (Excel in/out,
                                   no library), crypto.py, sets.py (question order of each set, the wrong-set check);
                                   omr/spec.py (sheet geometry), omr/render.py (Typst PDFs),
-                                  omr/read.py (photo reader, runs on its own), omr/fonts/; templates/exams/, static/exams/
+                                  omr/read.py (photo reader, runs on its own), omr/fonts/, omr/logo-black.png; templates/exams/,
+                                  static/exams/ (scan.js and corners.js: camera page; sheet.js: decisions without a reload)
 requirements-exams.txt            numpy, OpenCV, Typst: needed only by apps/exams
 exam-scans/                       photos of answer sheets (git-ignored, private, back it up)
 static/css, static/js             public.css, dashboard.css, datefield.css, register.js, cascade.js, datefield.js

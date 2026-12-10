@@ -179,6 +179,54 @@
   </form>
 </section>
 
+<h2 id="cooldown" class="section-head">Cooldown after repeated blocks</h2>
+<p class="lede">Sometimes the receiving server (most often Gmail) blocks emails a moment after the main service sent them
+  (“Blocked from this ISP”). Each blocked verification code is sent again through the backup, but new codes keep going to
+  the main service. When the blocks pile up, the main service is skipped for that provider for a while.</p>
+<ul class="plain hint">
+  <li>When one provider (Gmail, Yahoo, Outlook / Hotmail, or any other domain) blocks
+    <strong>{{ cooldown_cfg.blocks }}</strong> emails within <strong>{{ cooldown_cfg.window_minutes }}</strong> minutes,
+    emails to that provider go only through the backup for <strong>{{ cooldown_cfg.cooldown_minutes }}</strong> minutes.
+    Other providers keep using the main service.</li>
+  <li>When {{ cooldown_cfg.all_providers_at }} providers are cooling down at once, or {{ cooldown_cfg.all_blocks }} blocks
+    from any providers arrive within the same time, every email skips the main service.</li>
+  <li>When the cooldown ends the main service is used again. Blocks reported late for emails sent before the end don't count.</li>
+  <li>If the backup fails too, the main service is still tried for that email. Nothing happens without a backup service.</li>
+</ul>
+{% if not failover.backup %}<p class="notice">The backup service is off, so no cooldown can start.</p>{% endif %}
+{% if failover.cooldowns %}
+<div class="notice" role="status" id="cooldownStatus">
+  {% for c in failover.cooldowns %}
+  <div class="row">
+    {% if c.active %}
+    <p><strong>{{ c.name }}: backup only until {{ c.until|date:"H:i" }}</strong>
+      ({{ c.blocks }} block{{ c.blocks|pluralize }} {{ c.first_at|date:"H:i" }}–{{ c.at|date:"H:i" }}).</p>
+    <form method="post">{% csrf_token %}<input type="hidden" name="op" value="cooldown_end">
+      <input type="hidden" name="group" value="{{ c.group }}"><button class="btn">End now</button></form>
+    {% else %}
+    <p class="muted">{{ c.name }}: cooled down {{ c.at|date:"j M H:i" }}–{{ c.until|date:"H:i" }}{% if c.ended_at %} (ended by hand){% endif %}
+      after {{ c.blocks }} block{{ c.blocks|pluralize }}.</p>
+    {% endif %}
+  </div>
+  {% if c.backup_failed_at %}<p class="error-box">Both services are failing for {{ c.name }}: the backup also failed
+    at {{ c.backup_failed_at|date:"H:i" }}. Check the backup service.</p>{% endif %}
+  {% endfor %}
+</div>
+{% endif %}
+<form method="post" class="edit-form" id="cooldownSettings" novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="op" value="cooldown_save">
+  {% if cooldown_form.errors %}<p class="error-box">Fix the highlighted cooldown settings.</p>{% endif %}
+  <div class="form-grid">
+    <div class="span2"><label class="inline">{{ cooldown_form.enabled }} {{ cooldown_form.enabled.label }}</label></div>
+    {% for f in cooldown_form %}{% if f.name != "enabled" %}
+    <div><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% if f.help_text %}<small class="hint">{{ f.help_text }}</small>{% endif %}{{ f.errors }}</div>
+    {% endif %}{% endfor %}
+  </div>
+  <div class="row"><button class="btn primary">Save cooldown settings</button>
+    {% if cooldown_cfg.updated_by %}<span class="muted">Last changed {{ cooldown_cfg.updated_at|date:"j M Y H:i" }} by {{ cooldown_cfg.updated_by.full_name }}</span>{% endif %}</div>
+</form>
+
 <h2 id="sms" class="section-head">SMS (MiM SMS)</h2>
 <p class="lede">Used for bulk SMS from <em>Messages</em>.
   {% if sms_cfg and sms_cfg.is_active %}<span class="tag ok">Active: {{ sms_cfg.get_provider_display }}</span>
@@ -186,6 +234,30 @@
 {% if not sms.delivers %}
 <p class="error-box" role="status"><strong>SMS are not being delivered right now</strong> ({{ sms.via }}): they are only written to the server log.</p>
 {% endif %}
+{% if sms_balance %}{% with b=sms_balance %}
+<section class="sms-balance level-{{ b.level }}">
+  <h2>Balance</h2>
+  {% if b.amount is not None %}
+  <p class="big-number">৳{{ b.amount|floatformat:2 }}{% if b.expiry %} <small class="muted">valid until {{ b.expiry|date:"j M Y" }}</small>{% endif %}</p>
+  <p>{% if b.sms_left is not None %}About {{ b.sms_left }} SMS left (৳{{ b.cost|floatformat:3 }} each){% if b.days is not None %}, about {{ b.days }} days at the last 7 days' pace{% endif %}.{% else %}The “SMS left” estimate appears once at least 50 SMS have been sent between two readings.{% endif %}
+    <span class="muted">Read {{ b.read_at|timesince }} ago; checked every 30 minutes.</span></p>
+  {% else %}<p class="muted">Not read yet: the worker reads it within 30 minutes, or click <em>Check MiM SMS balance</em> below.</p>{% endif %}
+  {% if b.error %}<p class="hint">Last check failed: {{ b.error }}</p>{% endif %}
+  {% if b.level == "out" %}<p class="error-box"><strong>Empty</strong> since {{ b.out_since|date:"j M, g:i A" }}: SMS are failing.</p>
+  {% elif b.level == "low" %}<p class="notice"><strong>Low</strong>: below the warning level of ৳{{ b.threshold|floatformat:0 }}.</p>
+  {% elif b.level == "expiring" %}<p class="notice"><strong>Expires in {{ b.expires_in }} day{{ b.expires_in|pluralize }}.</strong></p>{% endif %}
+  <form method="post" class="edit-form" novalidate>{% csrf_token %}
+    <input type="hidden" name="op" value="sms_alert">
+    {% if sms_alert_form.errors %}<p class="error-box">Fix the highlighted field.</p>{% endif %}
+    <div class="form-grid">
+      <div><label for="{{ sms_alert_form.balance_alert_below.id_for_label }}">{{ sms_alert_form.balance_alert_below.label }}</label>{{ sms_alert_form.balance_alert_below }}{{ sms_alert_form.balance_alert_below.errors }}
+        <p class="hint">The Overview shows a warning below this, and when the balance is empty or expires within 14 days.</p></div>
+      <div><label class="inline">{{ sms_alert_form.balance_alert_email }} {{ sms_alert_form.balance_alert_email.label }}</label></div>
+    </div>
+    <div class="row"><button class="btn">Save warning</button></div>
+  </form>
+</section>
+{% endwith %}{% endif %}
 
 <form method="post" class="edit-form" id="smsSettings" autocomplete="off" novalidate>
   {% csrf_token %}

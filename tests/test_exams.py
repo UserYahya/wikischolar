@@ -501,6 +501,21 @@ class SetupTests(ExamBase):
         self.assertIn("“nonsense” is not a WikiScholar ID.", page)
         self.assertEqual(Candidate.objects.filter(event=self.event).count(), 3)
 
+    def test_a_test_registration_cannot_be_put_on_an_exam(self):
+        """Test registrations (the form's test mode) can be deleted for good, and an exam's list must
+        never point at a student who can vanish: the exam sees neither their ID nor their contact."""
+        from apps.registration import services as registration
+        wsid = self.students[2]["wikischolar_id"]
+        Candidate.objects.filter(event=self.event, wikischolar_id=wsid).delete()
+        student = Student.all_objects.get(wikischolar_id=wsid)
+        Student.all_objects.filter(pk=student.pk).update(is_test=True)
+        r = self.client.post(self.url("candidates/"), {"op": "add", "ids": wsid}, follow=True)
+        self.assertContains(r, f"{wsid}: no registered student has this ID.")
+        self.assertEqual(Candidate.objects.filter(event=self.event).count(), 2)
+        self.assertEqual(registration.students_by_wikischolar_id([wsid]), [])
+        self.assertEqual(registration.student_ids_by_contact(phone=student.phone), [])
+        self.assertEqual(registration.student_ids_by_contact(email=student.email), [])
+
     def test_paper_upload_encrypts_and_key_stays_locked_until_the_end(self):
         self.event.ends_at = timezone.now() + timedelta(hours=1)
         self.event.save()

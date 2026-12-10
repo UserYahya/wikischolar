@@ -71,6 +71,7 @@ class NotificationLog(models.Model):
         CONFIRMATION = "confirmation", "Registration confirmation"
         CHANGE = "change", "Change notice"  # an admin changed the record and chose to tell the student
         BULK = "bulk", "Bulk message"
+        ALERT = "alert", "System alert"  # to Super Admins, e.g. the SMS balance is low (notifications.sms_balance)
 
     class Status(models.TextChoices):
         QUEUED = "queued", "Queued"
@@ -234,6 +235,64 @@ class EmailSettings(models.Model):
         return view
 
 
+class EmailCooldownSettings(models.Model):
+    """When the receiving servers (e.g. Gmail) keep blocking what the main email service sends, the main
+    service is skipped for a while and emails go through the backup (failover.note_block). One row, pk=1,
+    edited by Super Admins on Dashboard -> Email & SMS settings."""
+    enabled = models.BooleanField(default=True)
+    blocks = models.PositiveSmallIntegerField(default=5)
+    window_minutes = models.PositiveSmallIntegerField(default=10)
+    cooldown_minutes = models.PositiveSmallIntegerField(default=30)
+    all_providers_at = models.PositiveSmallIntegerField(default=2)
+    all_blocks = models.PositiveSmallIntegerField(default=8)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                   related_name="+")
+    updated_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "email_cooldown_settings"
+
+    @classmethod
+    def current(cls):
+        return cls.objects.filter(pk=1).first() or cls(pk=1)
+
+    def audit_view(self):
+        return {f: getattr(self, f) for f in ("enabled", "blocks", "window_minutes", "cooldown_minutes",
+                                              "all_providers_at", "all_blocks")}
+
+
+class InboxFullSettings(models.Model):
+    """What happens after "inbox full" bounces (Postmark SoftBounce) to the same address: how long the
+    registration form waits before the next code, and after how many bounces the address goes on the
+    bounced list. One row, pk=1, edited on Dashboard -> Bounced emails."""
+    first_wait_minutes = models.PositiveSmallIntegerField(default=4)
+    second_wait_minutes = models.PositiveSmallIntegerField(default=15)
+    later_wait_minutes = models.PositiveSmallIntegerField(default=60)
+    block_after = models.PositiveSmallIntegerField(default=5)  # 0 = never put on the bounced list
+    within_hours = models.PositiveSmallIntegerField(default=24)  # bounces older than this don't count
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                   related_name="+")
+    updated_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "inbox_full_settings"
+
+    @classmethod
+    def current(cls):
+        return cls.objects.filter(pk=1).first() or cls(pk=1)
+
+    def wait_minutes(self, bounces):
+        """The wait after the `bounces`-th inbox-full bounce (1, 2, 3 or more)."""
+        if bounces <= 0:
+            return 0
+        return (self.first_wait_minutes, self.second_wait_minutes)[bounces - 1] if bounces <= 2 \
+            else self.later_wait_minutes
+
+    def audit_view(self):
+        return {f: getattr(self, f) for f in ("first_wait_minutes", "second_wait_minutes", "later_wait_minutes",
+                                              "block_after", "within_hours")}
+
+
 class SmsSettings(models.Model):
     """SMS gateway credentials, managed by Super Admins on Dashboard -> Email & SMS settings (one row, pk=1).
     When active, every SMS uses it instead of the NOTIFY_SMS_PROVIDER env setting."""
@@ -248,6 +307,10 @@ class SmsSettings(models.Model):
     api_key_encrypted = models.TextField(blank=True)
     sender_name = models.CharField(max_length=20, blank=True)  # approved Sender ID (masking name or number)
     is_active = models.BooleanField(default=False)
+    # Low-balance warning (notifications.sms_balance): Overview notice, and an email to the Super Admins
+    balance_alert_below = models.DecimalField(max_digits=10, decimal_places=2, default=1000,
+                                              help_text="Warn when the MiM SMS balance (Taka) is below this.")
+    balance_alert_email = models.BooleanField(default=True, help_text="Also email the Super Admins.")
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
                                    related_name="+")
     updated_at = models.DateTimeField(default=timezone.now)

@@ -178,7 +178,7 @@ section 2, `docs/ARCHITECTURE.md`, `docs/EXAM_OMR_PLAN.md`.
 DJANGO_DEBUG=1 python manage.py test tests
 ```
 
-471 tests, run against real PostgreSQL (the integrity rules live in the database, so SQLite
+544 tests, run against real PostgreSQL (the integrity rules live in the database, so SQLite
 would not exercise them). They cover: the full register flow over HTTP; WS ID sequencing;
 roll-or-SID, phone, thana-in-district and consent rules; honeypot; OTP typo warning,
 hashing, lockout and rate limits; school resolution (exact / abbreviation / alias / new

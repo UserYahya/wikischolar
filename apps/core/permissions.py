@@ -13,7 +13,7 @@ VIEWER = ORGANISER | {
 ADMIN = VIEWER | {
     "students.edit", "students.delete", "students.export",
     "reference.edit", "schools.edit", "schools.merge",
-    "messages.send", "audit.view",
+    "messages.send", "audit.view", "registration.test",
 }
 # Examiner: works only on the exams they are assigned to (attendance, scanning answer sheets, results).
 # Nothing else in the dashboard: no statistics, student lists, schools or messages.

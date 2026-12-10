@@ -2,10 +2,23 @@
 {% block title %}Overview{% endblock %}
 {% block content %}
 <header class="page-head"><h1>Overview</h1></header>
+{% if window and can_students %}
+<p class="notice" role="status"><strong>Registration {% if window.state == "open" %}is open{% elif window.state == "before" %}hasn't opened yet{% else %}is closed{% endif %}</strong>
+  {% if window.state == "open" and window.closes %}: closes {{ window.closes|date:window.date_format }} ({{ window.left }} left).
+  {% elif window.state == "before" %}: opens {{ window.opens|date:window.date_format }}.
+  {% elif window.state == "after" and window.closes %}since {{ window.closes|date:window.date_format }}{% if window.after_close %}; <a href="{% url 'dashboard:students' %}?late=1">{{ window.after_close }} registered after the close</a>{% endif %}.{% endif %}
+  <a href="{% url 'dashboard:registration_window' %}">Registration window</a></p>
+{% endif %}
 {% if not email.delivers and can_students %}
 <p class="error-box" role="status"><strong>Emails are not being delivered.</strong> OTP codes and confirmations are only printed
   in the server console ({{ email.via }}), so students receive nothing.
   {% if can_set_email %}<a href="{% url 'dashboard:email_settings' %}">Set up Brevo or Google Mail</a>{% else %}Ask a Super Admin to set up email.{% endif %}</p>
+{% endif %}
+{% if sms_balance and can_students %}{% include "dashboard/_sms_balance_notice.html" with b=sms_balance %}{% endif %}
+{% if failover.cooling and can_students %}
+<p class="notice" role="status"><strong>Receiving servers are blocking the main email service.</strong>
+  {% for c in failover.cooling %}{{ c.name }}{% if not forloop.last %}, {% endif %}{% endfor %}: emails go through the backup
+  service ({{ failover.backup.short_name }}) until {% for c in failover.cooling %}{{ c.until|date:"H:i" }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
 {% endif %}
 {% if failover.failure.resting and can_students %}
 <p class="notice" role="status"><strong>The main email service is failing</strong> ({{ failover.failure.error }}).

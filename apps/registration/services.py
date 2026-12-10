@@ -5,7 +5,7 @@ import logging
 import re
 import secrets
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as dt_timezone
 from typing import NamedTuple
 
 from django.conf import settings
@@ -20,7 +20,7 @@ from apps.reference import services as reference
 
 from . import emails
 from .choices import FilledBy
-from .models import PHONE_REGEX, EditHistory, EmailVerification, Student
+from .models import PHONE_REGEX, EditHistory, EmailVerification, RegistrationWindow, Student
 from .validators import normalize_phone
 
 CFG = settings.WIKISCHOLAR
@@ -42,6 +42,114 @@ def _hash(code, verification_id):
     return hmac.new(settings.SECRET_KEY.encode(), msg, hashlib.sha256).hexdigest()
 
 
+# ---- Registration window ----------------------------------------------------- #
+# Whether the public form may be used now (Dashboard -> Registration window). The page and every API
+# step ask form_access(request), so the window can't be skipped by calling the API directly.
+FORM_STARTED = "ws_form_started"   # session: when this browser opened the form while it was open (grace)
+TEST_UNTIL = "ws_test_until"       # session: an admin's test mode ends at this time (timestamp)
+INVITE = "ws_invite"               # session: a late-registration invite token
+TEST_MODE_MINUTES = 120
+
+
+def test_mode_until(request):
+    """When this admin's test mode ends (aware datetime), or None when it is off. Test mode needs the
+    signed-in admin to still have the registration.test permission."""
+    ts = request.session.get(TEST_UNTIL)
+    user = getattr(request, "user", None)
+    if not ts or not (user and user.is_authenticated and user.has_perm_code("registration.test")):
+        return None
+    until = datetime.fromtimestamp(ts, tz=dt_timezone.utc)
+    return until if until > timezone.now() else None
+
+
+def invite_for(request):
+    from .models import RegistrationInvite
+    token = request.session.get(INVITE)
+    invite = RegistrationInvite.objects.filter(token=token).first() if token else None
+    return invite if invite and invite.usable() else None
+
+
+def grace_until(request, window=None, now=None):
+    """End of the grace time for this browser (it opened the form before the close), or None."""
+    window = window or RegistrationWindow.current()
+    now = now or timezone.now()
+    close, started = window.close_time(), request.session.get(FORM_STARTED)
+    if not close or not started or window.state(now) != "after":
+        return None
+    started = datetime.fromtimestamp(started, tz=dt_timezone.utc)
+    end = close + timedelta(minutes=window.grace_minutes)
+    return end if started < close and now < end else None
+
+
+def form_access(request):
+    """"open", "test", "invite", "grace", "before" or "after"."""
+    window = RegistrationWindow.current()
+    if test_mode_until(request):
+        return "test"
+    state = window.state()
+    if state == "open":
+        return "open"
+    if invite_for(request):
+        return "invite"
+    if state == "after" and grace_until(request, window):
+        return "grace"
+    return state
+
+
+def note_form_opened(request):
+    """The form page was shown while open: remember it (once), for the grace time after the close."""
+    if not request.session.get(FORM_STARTED):
+        request.session[FORM_STARTED] = timezone.now().timestamp()
+
+
+# One way to write the closing time and the time left, on the form and on the dashboard alike.
+WINDOW_DATE_FORMAT = "D j M Y, g:i A"      # Django template date format: "Sat 12 Dec 2026, 11:59 PM"
+WINDOW_STRFTIME = "%a %-d %b %Y, %-I:%M %p"  # the same, for Python
+
+
+def time_left(seconds):
+    """(English, Bangla) words for a time left, to the minute and never rounded up:
+    "2 days 8 hours", "8 hours 12 minutes", "12 minutes", "less than a minute"; Bangla with Bangla digits
+    ("২ দিন ৮ ঘণ্টা")."""
+    seconds = max(0, int(seconds))
+    days, rest = divmod(seconds, 86400)
+    hours, minutes = rest // 3600, rest % 3600 // 60
+
+    def en(n, word):
+        return f"{n} {word}{'' if n == 1 else 's'}"
+    if days:
+        parts = [(days, "day", "দিন"), (hours, "hour", "ঘণ্টা")]
+    elif hours:
+        parts = [(hours, "hour", "ঘণ্টা"), (minutes, "minute", "মিনিট")]
+    elif minutes:
+        parts = [(minutes, "minute", "মিনিট")]
+    else:
+        return "less than a minute", "এক মিনিটেরও কম"
+    from apps.core.utils import to_bn_digits
+    parts = [p for p in parts if p[0]] or parts[:1]
+    return " ".join(en(n, w) for n, w, _ in parts), " ".join(f"{to_bn_digits(n)} {b}" for n, _, b in parts)
+
+
+def window_message(window, which):
+    """The admin's message for "before" or "after", cleaned, with {opens} / {closes} filled in (English)
+    and {opens_bn} / {closes_bn} (Bangla: "শনিবার, ১২ ডিসেম্বর ২০২৬, রাত ১১:৫৯")."""
+    from django.utils.html import escape
+
+    from apps.core.richtext import clean
+    from apps.core.utils import bn_datetime
+    from .window_defaults import DEFAULT_AFTER, DEFAULT_BEFORE
+    html = (window.before_message_html if which == "before" else window.after_message_html) or (
+        DEFAULT_BEFORE if which == "before" else DEFAULT_AFTER)
+
+    def fmt(d):
+        return escape(timezone.localtime(d).strftime(WINDOW_STRFTIME)) if d else ""
+    def fmt_bn(d):
+        return escape(bn_datetime(d)) if d else ""
+    opens, closes = window.opens_at, window.close_time()
+    return (clean(html).replace("{opens_bn}", fmt_bn(opens)).replace("{closes_bn}", fmt_bn(closes))
+            .replace("{opens}", fmt(opens)).replace("{closes}", fmt(closes)))
+
+
 def start_email_verification(email, *, request):
     from apps.core.utils import client_ip
     EmailVerification.objects.filter(email=email, status=EmailVerification.Status.PENDING).update(
@@ -53,7 +161,8 @@ def start_email_verification(email, *, request):
     ev.code_hash = _hash(code, ev.id)
     ev.save()
     log = notify.send_system_email(emails.OTP, NotificationLog.Kind.OTP, email,
-                                   {"code": code, "minutes": CFG["OTP_TTL_MINUTES"], "email": email})
+                                   {"code": code, "minutes": CFG["OTP_TTL_MINUTES"], "email": email},
+                                   subject_prefix="[TEST] " if form_access(request) == "test" else "")
     return ev, code, log
 
 
@@ -116,21 +225,24 @@ CODE_BOUNCE_MESSAGES = {
 }
 INBOX_FULL_TIP = ("Open Gmail, delete old emails you don't need, then empty the Trash. Your photos and videos in "
                   "Google Photos use the same space, so deleting some of them also helps.")
-# After an inbox-full bounce the same address waits this long before a new code: students were
-# pressing "send" again straight away, and the full inbox bounced it again (up to 7 times).
-INBOX_FULL_WAIT_SECONDS = 240
+# After an inbox-full bounce the same address waits before a new code: students were pressing "send"
+# again straight away, and the full inbox bounced it again (up to 7 times). Each further bounce waits
+# longer (4, 15, then 60 minutes by default), counted from the bounce report; after 5 the address goes
+# on the bounced list (notifications.services.inbox_full_check). Settings: Dashboard -> Bounced emails.
+INBOX_STILL_FULL_MESSAGE = ("Your email inbox is still full, so our code could not reach you again. Please use a "
+                            "different email address. Or delete emails, empty the Trash, then try again later.")
 
 
 def inbox_full_wait(email):
-    """Seconds this address must still wait after its last code bounced because the inbox was full (0 = none)."""
-    log = (NotificationLog.objects
-           .filter(channel=Channel.EMAIL, kind=NotificationLog.Kind.OTP, destination=email,
-                   status=NotificationLog.Status.FAILED, error__startswith="SoftBounce:",
-                   created_at__gte=timezone.now() - timedelta(seconds=INBOX_FULL_WAIT_SECONDS))
-           .order_by("-created_at").first())
-    if log is None:
-        return 0
-    return max(0, int(INBOX_FULL_WAIT_SECONDS - (timezone.now() - log.created_at).total_seconds()))
+    """(seconds this address must still wait after its last inbox-full bounce, how many such bounces)."""
+    from apps.notifications.models import InboxFullSettings
+    rule = InboxFullSettings.current()
+    bounces = notify.inbox_full_bounces(email, rule.within_hours)
+    if not bounces:
+        return 0, 0
+    last = bounces[-1]
+    since = (timezone.now() - (last.status_updated_at or last.created_at)).total_seconds()
+    return max(0, int(rule.wait_minutes(len(bounces)) * 60 - since)), len(bounces)
 
 
 def code_email_state(ev):
@@ -193,11 +305,25 @@ def register_student(data, *, request):
     if ev is None:
         raise ValueError("email_not_verified")
 
+    access = form_access(request)
+    invite = None
+    if access == "invite":  # a late-registration link: count the use (it may have just run out)
+        from .models import RegistrationInvite
+        invite = RegistrationInvite.objects.select_for_update().filter(token=request.session.get(INVITE)).first()
+        if not invite or not invite.usable():
+            raise ValueError("registration_closed")
+        invite.uses += 1
+        invite.save(update_fields=["uses"])
+    elif access not in ("open", "test", "grace"):
+        raise ValueError("registration_closed" if access == "after" else "not_open_yet")
+    is_test = access == "test"
+
     school, how = reference.resolve_school(thana=data["thana"], typed_text=data["school_name"],
                                            school_id=data.get("school_id"))
     now = timezone.now()
     student = Student.objects.create(
-        wikischolar_id=ids.next_wikischolar_id(),
+        is_test=is_test, invite=invite,
+        wikischolar_id=ids.next_test_id() if is_test else ids.next_wikischolar_id(),
         student_name=data["student_name"], gender=data["gender"],
         guardian_name=data["guardian_name"], guardian_relation=data["guardian_relation"],
         guardian_relation_other=data["guardian_relation_other"],
@@ -215,10 +341,12 @@ def register_student(data, *, request):
     ev.status, ev.used_at, ev.student = EmailVerification.Status.USED, now, student
     ev.save(update_fields=["status", "used_at", "student"])
     audit.record("student.registered", request=request, actor_type="public", entity=student,
-                 meta={"school_resolution": how, "school_id": school.pk, "filled_by": student.filled_by})
+                 meta={"school_resolution": how, "school_id": school.pk, "filled_by": student.filled_by,
+                       "access": access, **({"invite": invite.pk} if invite else {})})
     # After commit, as two independent callbacks: a failing SMS never stops the email, or the other way round.
     transaction.on_commit(lambda: send_confirmation(student), robust=True)
-    transaction.on_commit(lambda: send_confirmation_sms(student), robust=True)
+    if not is_test:  # a test registration gets its email (marked [TEST]) but no SMS
+        transaction.on_commit(lambda: send_confirmation_sms(student), robust=True)
     return student
 
 
@@ -249,7 +377,7 @@ def summary(student):
 def send_confirmation(student, resend_of=None):
     return notify.send_system_email(emails.CONFIRMATION, NotificationLog.Kind.CONFIRMATION, student.email,
                                     emails.confirmation_values(summary(student)), student=student,
-                                    resend_of=resend_of)
+                                    resend_of=resend_of, subject_prefix="[TEST] " if student.is_test else "")
 
 
 # ---- Confirmation emails that didn't arrive ----------------------------------- #
@@ -365,6 +493,47 @@ def confirmation_sms_text(student):
 def send_confirmation_sms(student):
     notify.send_transactional_sms(NotificationLog.Kind.CONFIRMATION, student.phone,
                                   confirmation_sms_text(student), student=student)
+
+
+RESEND_LOCK = "ws:sms_resend_lock"
+
+
+def resend_missed_confirmation_sms(*, request=None, seconds=60):
+    """Send the confirmation SMS again to students whose SMS failed because the MiM SMS balance ran out
+    (notifications.sms_balance), to their current phone. Each new log points at the failed one. Stops at the
+    first failure (the balance is still empty) and after `seconds` (a web request can't run for ever; click
+    again for the rest). Returns {"sent", "failed", "skipped", "left"}, or None if a resend is already running."""
+    import time
+
+    from django.core.cache import cache
+
+    from apps.notifications import sms_balance
+    if not cache.add(RESEND_LOCK, 1, seconds + 60):
+        return None
+    sent = failed = skipped = 0
+    try:
+        start = time.monotonic()
+        for log in sms_balance.missed_confirmations().order_by("created_at"):
+            if time.monotonic() - start > seconds:
+                break
+            student = Student.objects.filter(pk=log.student_id).first()
+            if student is None:  # archived meanwhile
+                skipped += 1
+                continue
+            new = notify.send_transactional_sms(NotificationLog.Kind.CONFIRMATION, student.phone,
+                                                confirmation_sms_text(student), student=student, resend_of=log)
+            if new.status in sms_balance.OK_STATUSES:
+                sent += 1
+            else:
+                failed += 1
+                break
+    finally:
+        cache.delete(RESEND_LOCK)
+    left = sms_balance.missed_confirmations().count()
+    audit.record("messages.confirmation_sms_resent", request=request, entity_type="notification_logs",
+                 meta={"reason": "MiM SMS balance ran out", "sent": sent, "failed": failed, "skipped": skipped,
+                       "left": left})
+    return {"sent": sent, "failed": failed, "skipped": skipped, "left": left}
 
 
 # ---- Admin edits (every change → edit_history + audit_logs) ------------------ #

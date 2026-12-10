@@ -14,10 +14,10 @@ SORTS = {
     "district": "district__name", "school": "school__name", "class": "current_class",
 }
 MULTI = ("district", "region", "class", "gender")
-SINGLE = ("thana", "area_kind", "school", "from", "to", "q", "opt_in", "photo", "filled_by", "sort", "batch_size", "batch",
+SINGLE = ("thana", "area_kind", "school", "from", "to", "q", "opt_in", "photo", "late", "filled_by", "sort", "batch_size", "batch",
           "msg_batch", "msg_batch_mode", "adv", "saved")
 # Params that narrow the list (sort and batching only reorder or split it).
-NARROWING = MULTI + ("thana", "area_kind", "school", "from", "to", "q", "opt_in", "photo", "filled_by", "msg_batch",
+NARROWING = MULTI + ("thana", "area_kind", "school", "from", "to", "q", "opt_in", "photo", "late", "filled_by", "msg_batch",
                       "adv")
 # Thana type filter: what kind of thana the student chose. "other" finds students to move.
 AREA_KINDS = {"thana": "Thana", "cantonment": "Cantonment", "other": "Other thana (not listed)"}
@@ -101,6 +101,10 @@ def apply(p, qs=None):
         qs = qs.filter(updates_opt_in=True)
     if p["photo"] == "1":  # Youth Safety Policy 4.5
         qs = qs.filter(photo_consent=True)
+    if p["late"] == "1":  # registered after the registration window closed (grace time or an invite link)
+        from apps.registration.models import RegistrationWindow
+        close = RegistrationWindow.current().close_time()
+        qs = qs.filter(created_at__gte=close) if close else qs.none()
     if p["filled_by"] in FilledBy.values:
         qs = qs.filter(filled_by=p["filled_by"])
     if p["area_kind"] == "thana":
@@ -178,6 +182,8 @@ def describe(snap):
         out.append(("Email updates", "opted in"))
     if snap.get("photo") == "1":
         out.append(("Photos at offline events", "allowed"))
+    if snap.get("late") == "1":
+        out.append(("Registered", "after the registration window closed"))
     if snap.get("q"):
         out.append(("Search", f"“{snap['q']}”"))
     if snap.get("adv"):

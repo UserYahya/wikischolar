@@ -523,7 +523,11 @@
         { email, confirm_typo: state.typoConfirmed, turnstile_token: tsToken });
       if (data.typo_suggestion) { showTypo(data, { fromSend: true }); return; }  // token not used yet
       if (tsBox) resetTurnstile();  // the server has used this token
-      if (data.error === "inbox_full_wait") { inboxFullWait(email, data.retry_after, data.message, data.tip); return; }
+      if (data.error === "inbox_full_wait" || data.error === "inbox_still_full_wait") {
+        inboxFullWait(email, data.retry_after, data.message, data.tip); return;
+      }
+      if (windowClosed(data)) return;
+      if (data.error === "inbox_full_blocked") { setError("email", data.message); showAlert(data.message); return; }
       if (!ok) { setError(data.error === "security_check" ? "turnstile" : "email", data.message || MSG.network); return; }
       state.verificationId = data.verification_id;
       state.sentEmail = email;
@@ -590,6 +594,53 @@
     if (data.state === "soft_bounce" && data.retry_after > 0) startSendWait(email, data.retry_after);
     saveDraft();
     showAlert(data.message, data.tip);
+  }
+
+  // ---------- registration window (closed / grace time) ----------
+  // The server refuses every step once registration has closed (after the grace time) or before it opens.
+  function windowClosed(data) {
+    if (!data || (data.error !== "registration_closed" && data.error !== "not_open_yet")) return false;
+    setError("email", data.message);
+    showAlert(data.message);
+    return true;
+  }
+  const graceBar = document.getElementById("graceBar");
+  if (graceBar) {
+    const end = Date.now() + Number(graceBar.dataset.seconds || 0) * 1000;
+    const tick = () => {
+      const left = Math.max(0, Math.round((end - Date.now()) / 1000));
+      graceBar.innerHTML = bi("Registration has closed. You can still finish this form: {time} left.", { time: fmtTime(left) });
+      if (left > 0) setTimeout(tick, 1000);
+    };
+    setTimeout(tick, 0);  // after the rest of this script has run (fmtTime is defined below)
+  }
+
+  // "Registration closes on …" banner: the time left, counting down (same words as the server writes,
+  // registration.services.time_left), from the seconds the server gave, so a wrong phone clock doesn't matter.
+  const countdownBar = document.getElementById("countdownBar");
+  if (countdownBar) {
+    const end = Date.now() + Number(countdownBar.dataset.seconds || 0) * 1000;
+    const words = (sec) => {
+      const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+      const en = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+      let parts;
+      if (d) parts = [[d, "day", "দিন"], [h, "hour", "ঘণ্টা"]];
+      else if (h) parts = [[h, "hour", "ঘণ্টা"], [m, "minute", "মিনিট"]];
+      else if (m) parts = [[m, "minute", "মিনিট"]];
+      else return ["less than a minute", "এক মিনিটেরও কম"];
+      const shown = parts.filter((p) => p[0]);
+      const use = shown.length ? shown : parts.slice(0, 1);
+      const bnDigits = (n) => String(n).replace(/[0-9]/g, (c) => "০১২৩৪৫৬৭৮৯"[c]);
+      return [use.map(([n, w]) => en(n, w)).join(" "), use.map(([n, , b]) => `${bnDigits(n)} ${b}`).join(" ")];
+    };
+    const tickLeft = () => {
+      const left = Math.max(0, Math.floor((end - Date.now()) / 1000));
+      const [en, bn] = words(left);
+      countdownBar.querySelector('[data-left="en"]').textContent = en;
+      countdownBar.querySelector('[data-left="bn"]').textContent = bn;
+      if (left > 0) setTimeout(tickLeft, left > 3600 ? 30000 : 1000 * Math.min(30, Math.max(1, left % 60 || 60)));
+    };
+    tickLeft();
   }
 
   // ---------- big error popup ----------
@@ -665,6 +716,7 @@
     const btn = $("#verifyOtp"); btn.setAttribute("aria-busy", "true");
     try {
       const { ok, data } = await api("/api/registration/email/verify-otp/", { verification_id: state.verificationId, code });
+      if (windowClosed(data)) return;
       if (!ok) { setError("email_otp", data.message || MSG.network); return; }
       state.verifiedEmail = emailIn.value.trim().toLowerCase();
       showVerified();
@@ -726,6 +778,7 @@
     try {
       const { ok, data } = await api("/api/registration/submit/", payload);
       if (ok) return showDone(data.summary);
+      if (windowClosed(data)) { $("#formErr").innerHTML = bi(data.message); return; }
       if (data.errors) {
         let firstStep = null;
         for (const [field, msgs] of Object.entries(data.errors)) {

@@ -6,7 +6,7 @@ from django.contrib.auth.password_validation import validate_password
 from apps.core.models import Admin, Role
 from apps.core.utils import english_text
 from apps.notifications import services as notify
-from apps.notifications.models import Channel, EmailSettings, SmsSettings
+from apps.notifications.models import Channel, EmailCooldownSettings, EmailSettings, InboxFullSettings, SmsSettings
 from apps.reference.models import Region, School
 from apps.registration.forms import StudentCoreFields
 from apps.registration.validators import normalize_phone, validate_phone
@@ -158,6 +158,58 @@ class EmailSettingsForm(forms.ModelForm):
         return obj
 
 
+class EmailCooldownForm(forms.ModelForm):
+    """When receiving servers keep blocking the main email service: how many blocks, in what time,
+    and for how long the backup then takes over (EmailCooldownSettings, failover.note_block)."""
+
+    class Meta:
+        model = EmailCooldownSettings
+        fields = ["enabled", "blocks", "window_minutes", "cooldown_minutes", "all_providers_at", "all_blocks"]
+        labels = {"enabled": "Cool down the main service when receiving servers keep blocking it",
+                  "blocks": "Blocks", "window_minutes": "Within (minutes)", "cooldown_minutes": "Cooldown (minutes)",
+                  "all_providers_at": "Providers cooling down at once",
+                  "all_blocks": "Blocks from all providers together"}
+        help_texts = {"all_providers_at": "When this many providers (e.g. Gmail and Yahoo) are cooling down at "
+                                          "the same time, every email skips the main service.",
+                      "all_blocks": "Or when this many blocks from any providers arrive within the same time."}
+
+    LIMITS = {"blocks": (1, 100), "window_minutes": (1, 240), "cooldown_minutes": (1, 1440),
+              "all_providers_at": (1, 20), "all_blocks": (1, 500)}
+
+    def clean(self):
+        data = super().clean()
+        for name, (low, high) in self.LIMITS.items():
+            value = data.get(name)
+            if value is not None and not low <= value <= high:
+                self.add_error(name, f"Enter a number from {low} to {high}.")
+        return data
+
+
+class InboxFullForm(forms.ModelForm):
+    """Waits after "inbox full" bounces, and when the address goes on the bounced list (InboxFullSettings)."""
+
+    class Meta:
+        model = InboxFullSettings
+        fields = ["first_wait_minutes", "second_wait_minutes", "later_wait_minutes", "block_after", "within_hours"]
+        labels = {"first_wait_minutes": "Wait after the 1st bounce (minutes)",
+                  "second_wait_minutes": "Wait after the 2nd bounce (minutes)",
+                  "later_wait_minutes": "Wait after the 3rd and later (minutes)",
+                  "block_after": "Add to the bounced list after this many bounces",
+                  "within_hours": "Count bounces within (hours)"}
+        help_texts = {"block_after": "0 = never add it automatically."}
+
+    LIMITS = {"first_wait_minutes": (1, 1440), "second_wait_minutes": (1, 1440), "later_wait_minutes": (1, 1440),
+              "block_after": (0, 50), "within_hours": (1, 720)}
+
+    def clean(self):
+        data = super().clean()
+        for name, (low, high) in self.LIMITS.items():
+            value = data.get(name)
+            if value is not None and not low <= value <= high:
+                self.add_error(name, f"Enter a number from {low} to {high}.")
+        return data
+
+
 class BackupEmailSettingsForm(EmailSettingsForm):
     """The backup email service (EmailSettings row pk=2), used when the main service fails to send.
     The same credentials form, without the console provider (it would "send" nothing and hide the
@@ -296,3 +348,74 @@ class EmailDomainRuleForm(forms.ModelForm):
         if p in LEGIT_LOOKALIKES and self.data.get("action") == "block":
             raise forms.ValidationError(f"{p} is a real email provider: use Warn so students can keep it.")
         return p
+
+
+class RegistrationWindowForm(forms.ModelForm):
+    """Dashboard -> Registration window. Times are entered in Bangladesh time (TIME_ZONE)."""
+    DT = {"type": "datetime-local", "step": "60"}
+
+    class Meta:
+        from apps.registration.models import RegistrationWindow
+        model = RegistrationWindow
+        fields = ["opens_at", "closes_at", "override", "grace_minutes", "countdown_days",
+                  "before_message_html", "after_message_html"]
+        labels = {"opens_at": "Opens (Bangladesh time)", "closes_at": "Closes (Bangladesh time)",
+                  "override": "Open or closed", "grace_minutes": "Grace time (minutes)",
+                  "countdown_days": "Show “closes on …” on the form from (days before)",
+                  "before_message_html": "Message before it opens", "after_message_html": "Message after it closes"}
+        help_texts = {
+            "opens_at": "Leave empty to open straight away.",
+            "closes_at": "Leave empty to never close.",
+            "grace_minutes": "Someone already filling in the form at the close can still finish for this long.",
+            "countdown_days": "0 = don't show it.",
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for name in ("opens_at", "closes_at"):
+            self.fields[name].widget = forms.DateTimeInput(attrs=self.DT, format="%Y-%m-%dT%H:%M")
+            self.fields[name].input_formats = ["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"]
+        for name in ("before_message_html", "after_message_html"):
+            self.fields[name].widget = forms.Textarea(attrs={"rows": 8, "data-richtext": "1"})
+
+    def clean_before_message_html(self):
+        from apps.core.richtext import clean
+        return clean(self.cleaned_data.get("before_message_html", ""))
+
+    def clean_after_message_html(self):
+        from apps.core.richtext import clean
+        return clean(self.cleaned_data.get("after_message_html", ""))
+
+    def clean(self):
+        data = super().clean()
+        opens, closes = data.get("opens_at"), data.get("closes_at")
+        if opens and closes and closes <= opens:
+            self.add_error("closes_at", "The closing time must be after the opening time.")
+        for name, (low, high) in {"grace_minutes": (0, 240), "countdown_days": (0, 60)}.items():
+            value = data.get(name)
+            if value is not None and not low <= value <= high:
+                self.add_error(name, f"Enter a number from {low} to {high}.")
+        return data
+
+
+class RegistrationInviteForm(forms.Form):
+    note = forms.CharField(max_length=200, label="Who it's for, and why",
+                           help_text="For example: Rahim, Tongi school, missed the deadline because of an email problem.")
+    hours = forms.IntegerField(min_value=1, max_value=720, initial=48, label="Valid for (hours)")
+    max_uses = forms.IntegerField(min_value=1, max_value=200, initial=1, label="How many registrations it allows")
+
+
+class SmsAlertForm(forms.ModelForm):
+    """When to warn that the MiM SMS balance is low (notifications.sms_balance)."""
+
+    class Meta:
+        model = SmsSettings
+        fields = ["balance_alert_below", "balance_alert_email"]
+        labels = {"balance_alert_below": "Warn when the balance is below (Taka)",
+                  "balance_alert_email": "Also email the Super Admins (at most every 6 hours)"}
+
+    def clean_balance_alert_below(self):
+        value = self.cleaned_data["balance_alert_below"]
+        if value < 0 or value > 1_000_000:
+            raise forms.ValidationError("Enter an amount from 0 to 1,000,000.")
+        return value

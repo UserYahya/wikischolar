@@ -3,11 +3,14 @@
 What changed, newest first. Every improvement adds an entry here and updates the documents it
 affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md)).
 
-## 2026-12-06
+
+
+## 2026-12-10
 
 ### Added
 - **Exams module (offline rounds marked from phone photos).** Dashboard → *Exams*, built as the
-  `apps/exams` module of this site (no subdomain). Plan and research: `docs/EXAM_OMR_PLAN.md`; what is
+  `apps/exams` module of this site (no subdomain) between 6 and 10 December 2026; the dates below
+  say when each part was added. Plan and research: `docs/EXAM_OMR_PLAN.md`; what is
   built: `PROJECT_GUIDE.md` section 2.
   - **Roles:** the exam admin is the existing Super Admin (`exams.manage`); a new role **Examiner**
     (`exams.work`) sees only the Exams menu and only the exams it is assigned to (404 otherwise). One
@@ -117,6 +120,8 @@ affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md
     colour**. 3 tests.
   - **Students on an exam** are added by WikiScholar ID; their details are copied from registration.
     Attendance page and attendance register PDF (see *Attendance at the door of the hall* above).
+    Archived records and test registrations (the form's test mode, `TEST-…` IDs) cannot be added or
+    found by a guardian's phone or email: a test registration can be deleted for good. 1 test.
   - **Safeguards:** database triggers forbid deleting exams, papers, scans and sheets; decisions are
     append-only; photos are kept in a private `exam-scans/` folder and shown only to people on that
     exam; each photo is read in a separate short-lived process; every sensitive action is in the
@@ -126,10 +131,104 @@ affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md
     `WS_EXAM_MAX_PHOTO_MB`; `docker-compose.prod.yml` keeps the photos in the `examscans` volume;
     migrations `core.0004`, `exams.0001` to `exams.0006`. Without the extra packages the rest of the
     site is unchanged and the Exams pages say what is missing.
-  - **Tested** with 64 new tests and simulated phone photos (320 photos, a tenth of the marks made
+  - **Tested** with 65 new tests and simulated phone photos (320 photos, a tenth of the marks made
     deliberately bad: no wrong answer or ID accepted silently; doubtful ones flagged), and since
     10 Dec on four real photos of a test print. **A proper trial with real printed sheets, pens and
     phones is still to do** before the first round.
+
+### Changed
+- **The Overview sends a person without statistics access to their first menu item** instead of
+  answering 403 (an Examiner lands on Exams after signing in). Other roles see no difference.
+
+### Fixed
+- **The form and the dashboard said different things about when registration closes.** The dashboard
+  showed "12 Dec, 23:59 (2 days 8 h left)" while the form showed "12 Dec 2026, 11:59 PM (2 days left)",
+  dropping the hours. Both now use the same words and format, e.g. "Sat 12 Dec 2026, 11:59 PM (2 days 8
+  hours left)", in English and Bangla (`registration.services.time_left`, `WINDOW_DATE_FORMAT`). The
+  form's banner counts down live, from the server's time, so a wrong phone clock doesn't matter. Below a
+  day it shows hours and minutes, then minutes. `{opens}` / `{closes}` in the closed-page messages
+  include the weekday too.
+- **Bangla dates and numbers.** The Bangla line of the banner reads "নিবন্ধন শেষ হবে শনিবার, ১২ ডিসেম্বর
+  ২০২৬, রাত ১১:৫৯ (আর ২ দিন ৮ ঘণ্টা বাকি)।": Bangla weekday, month, digits and part of day
+  (`core.utils.bn_datetime`). New placeholders `{opens_bn}` / `{closes_bn}` for the Bangla part of the
+  closed-page messages; the default messages use them.
+
+## 2026-12-09
+
+### Added
+- **MiM SMS balance warning.** On 9 Dec the SMS balance ran out at 09:55 and 400 confirmation SMS failed
+  unnoticed for 8 hours. Now the worker reads the balance every 30 minutes, and Email & SMS settings shows
+  it with its expiry date and "about N SMS left (≈ X days)".
+  - **Warnings:** the Overview shows a warning when the balance is below the warning level (default
+    ৳1,000, settable), when it expires within 14 days, and at once when an SMS fails with "Insufficient
+    Balance". Each also emails the Super Admins, at most every 6 hours; the email can be turned off.
+  - **Resend them:** the Overview counts the students who missed their registration SMS because of the
+    empty balance. *Resend them* sends their confirmation SMS again (once each, to their current phone);
+    it is audited.
+  - 13 new tests.
+
+- **Registration window.** Dashboard → Students → *Registration window* sets when the public form opens
+  and closes (Bangladesh time), with an *Open now* / *Closed now* switch for emergencies. Nothing changes
+  until times are saved: with no times the form stays open as before.
+  - **Before the open and after the close** `/` shows a message the admins write in a small rich-text
+    editor (bold, italic, underline, headings, lists, alignment, 5 font sizes, font and highlight colours,
+    links, undo/redo), with `{opens}` / `{closes}` filled in, and *Preview as students see it*. The HTML is
+    cleaned on the server with `nh3` (`apps/core/richtext.py`): only what the toolbar makes is kept.
+  - **Every step is refused outside the window** (send code, verify, submit, the typo check: 403
+    `not_open_yet` / `registration_closed`), so the API can't be used to get round it.
+  - **15-minute grace time** (settable): someone who opened the form before the close can still send the
+    code, verify and submit for that long, with a countdown bar. *Closed now* gives the grace time from
+    that moment. A new visitor after the close gets the closed page straight away.
+  - **"Registration closes on …"** banner on the form from 3 days (settable) before the close.
+  - **Test mode** (Admins and Super Admins, new permission `registration.test`): opens the real form in the
+    admin's own browser for 2 hours, even while closed. Test registrations get `TEST-2027-…` IDs from their
+    own counter, `[TEST]` email subjects and no SMS, and are hidden from every list, statistic, export,
+    message and duplicate check (`Student.objects` leaves them out). *Test registrations* lists them and
+    *Delete all test registrations* deletes them for good, the one hard delete of students (migration
+    `registration.0016` lets the database delete only `is_test` rows; audited).
+  - **Late-registration links** (Super Admin): a link (`/?invite=…`) with a note, an expiry and a number of
+    uses lets a student register after the close. The registration is real and records the link; links can
+    be revoked. All changes are audited.
+  - The Overview shows the window's state, and Students has a *Registered after the close* filter.
+  - 21 new tests.
+
+- **Sortable columns on Schools.** Click any column header on Dashboard → Schools (School, EIIN, Thana,
+  District, Status, Source, Students) to sort, and click again to reverse. The sort covers the whole
+  list, not just the page on screen: it runs in the database before paging, keeps the filters, search
+  and advanced search, and the CSV export follows it. Students sorts most first; schools without an
+  EIIN or thana come last. The helpers (`sort_headers`, `order_by_sort` in `views/_util.py`) can be
+  reused for other tables. 5 new tests.
+## 2026-12-08
+
+### Fixed
+- **The dashboard lost the email cooldowns a day after the first one.** The list of providers with a
+  cooldown was only stored when a new provider was added, so it expired 24 hours after the first Gmail
+  cooldown. After that, Email & SMS settings and the Overview showed no cooldown (and no *End now*), and
+  "2 providers at once" couldn't count them. Sending was not affected. The list is now renewed with every
+  cooldown, and the named providers (Gmail, Yahoo, Outlook / Hotmail) are always checked.
+## 2026-12-07
+
+### Added
+- **Previous / Next on the student page.** The student page (e.g. `/dashboard/students/WS-2027-007174/`)
+  has *← Previous* and *Next →* buttons with "12 of 340", and the ← and → keys do the same. They follow
+  the list you opened it from, with its filters, search and sort (carried in `?list=`). Opened directly,
+  they go through all students in the default order. "Students" goes back to that same list.
+- **Inbox full again and again: longer waits, then the bounced list.** In 24 hours 19 addresses bounced
+  "inbox full" more than once (one 5 times): students waited the 4 minutes and sent again without freeing
+  space. Now the wait grows with each bounce (4, 15, then 60 minutes, counted from the bounce report),
+  the 2nd bounce says "still full… use a different email address", and after 5 bounces within 24 hours
+  the address is added to Bounced emails with the reason and the form asks for a different address
+  (English and Bangla). All numbers are settings on Dashboard → Bounced emails (audited). 5 new tests.
+- **Postmark cooldown after repeated ISP blocks.** On 7 Dec Gmail blocked 69 codes between 12:56 and
+  14:27 (in the 14:00 hour all 29 Gmail codes), because a block arrives by webhook after Postmark
+  accepted the email and new codes kept going to Postmark. Now 5 blocks from one provider within 10
+  minutes send that provider's emails through the backup only for 30 minutes; 2 providers at once, or 8
+  blocks in all, cool down Postmark for everyone. Late reports don't count, the cycle repeats, and the
+  numbers, status and *End now* are on Email & SMS settings (audited). 13 new tests.
+
+## 2026-12-06
+
+### Added
 - **Email domain rules, managed from the dashboard.** New misspelt domains keep turning up in hard bounces
   (today `gemail.com`), and each one used to need a code change and a deploy. Messaging → *Email domain
   rules* now lists them: Block (must fix) or Warn ("Did you mean …?"), with `*` for any letters
@@ -139,8 +238,6 @@ affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md
   `gemail.com`. A rule that would catch a real domain like gmail.com is refused. 6 new tests.
 
 ### Changed
-- **The Overview sends a person without statistics access to their first menu item** instead of
-  answering 403 (an Examiner lands on Exams after signing in). Other roles see no difference.
 - **A bounced code email is now impossible to miss, and a full inbox waits before a new code.** On 5–6 Dec
   18 addresses bounced "inbox full" again and again (one 7 times): 16 had seen the message and simply
   pressed send again. Now a bounce opens a big "Error / ত্রুটি" popup (red bar, icon, large text, English

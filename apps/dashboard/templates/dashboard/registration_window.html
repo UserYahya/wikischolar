@@ -1,0 +1,100 @@
+{% extends "dashboard/base.html" %}{% load static %}
+{% block title %}Registration window{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/richtext.css' %}">{% endblock %}
+{% block content %}
+<header class="page-head"><div>
+  <h1>Registration window</h1>
+  <p class="lede">When the public registration form is open, and what students see when it isn't.</p>
+</div></header>
+
+<section class="notice window-status window-{{ status.state }}" role="status">
+  {% if status.state == "open" %}
+    <p><strong>Open</strong>{% if status.closes %}: closes {{ status.closes|date:status.date_format }} ({{ status.left }} left){% else %}, with no closing time{% endif %}{% if status.override == "open" %} (opened by hand){% endif %}.</p>
+  {% elif status.state == "before" %}
+    <p><strong>Not open yet</strong>: opens {{ status.opens|date:status.date_format }}. Students see the “before” message.</p>
+  {% else %}
+    <p><strong>Closed</strong>{% if status.closes %} since {{ status.closes|date:status.date_format }}{% endif %}{% if status.override == "closed" %} (closed by hand){% endif %}. Students see the “after” message.
+      {{ status.after_close }} registration{{ status.after_close|pluralize }} since the close (grace time or invite links).</p>
+  {% endif %}
+  <p class="muted">Times are Bangladesh time. Someone already filling in the form at the close can still finish for {{ window.grace_minutes }} minute{{ window.grace_minutes|pluralize }}.</p>
+</section>
+
+{% if can_test %}
+<section class="window-test">
+  <h2>Test the form</h2>
+  <p>Opens the real form in <strong>test mode</strong> in this browser only, for 2 hours, even while registration is closed. A test
+    registration gets a <code>TEST-</code> ID, its emails say [TEST], no SMS is sent, and it is hidden from every list, statistic and export.
+    Use a real email address you can read: the code is really sent.</p>
+  <div class="row">
+    <form method="post" action="{% url 'dashboard:registration_test_mode_start' %}" target="_blank">{% csrf_token %}
+      <button class="btn primary">{% if test_until %}Open the form in test mode again{% else %}Open the form in test mode{% endif %}</button></form>
+    {% if test_until %}<span class="tag ok">Test mode on until {{ test_until|time:"H:i" }}</span>
+      <a class="btn" href="{% url 'dashboard:registration_test_mode_stop' %}">End test mode</a>{% endif %}
+    <a class="link" href="{% url 'dashboard:test_registrations' %}">Test registrations ({{ tests }})</a>
+  </div>
+</section>
+{% endif %}
+
+<h2 class="section-head">Settings</h2>
+{% if can_edit %}
+<form method="post" class="edit-form" id="windowForm" novalidate>{% csrf_token %}
+  {% if form.errors %}<p class="error-box">Fix the highlighted fields.</p>{% endif %}
+  <div class="form-grid">
+    <div><label for="{{ form.opens_at.id_for_label }}">{{ form.opens_at.label }}</label>{{ form.opens_at }}<small class="hint">{{ form.opens_at.help_text }}</small>{{ form.opens_at.errors }}</div>
+    <div><label for="{{ form.closes_at.id_for_label }}">{{ form.closes_at.label }}</label>{{ form.closes_at }}<small class="hint">{{ form.closes_at.help_text }}</small>{{ form.closes_at.errors }}</div>
+    <div class="span2"><label for="{{ form.override.id_for_label }}">{{ form.override.label }}</label>{{ form.override }}
+      <small class="hint">“Closed now” closes it at once (the grace time still applies); “Open now” opens it whatever the times say.</small>{{ form.override.errors }}</div>
+    <div><label for="{{ form.grace_minutes.id_for_label }}">{{ form.grace_minutes.label }}</label>{{ form.grace_minutes }}<small class="hint">{{ form.grace_minutes.help_text }}</small>{{ form.grace_minutes.errors }}</div>
+    <div><label for="{{ form.countdown_days.id_for_label }}">{{ form.countdown_days.label }}</label>{{ form.countdown_days }}<small class="hint">{{ form.countdown_days.help_text }}</small>{{ form.countdown_days.errors }}</div>
+    {% for f in form %}{% if f.name == "before_message_html" or f.name == "after_message_html" %}
+    <div class="span2">
+      <label for="{{ f.id_for_label }}">{{ f.label }}</label>
+      <p class="hint">Write it in English and Bangla. <code>{opens}</code> and <code>{closes}</code> become the date and time in English (Sat 12 Dec 2026, 11:59 PM);
+        <code>{opens_bn}</code> and <code>{closes_bn}</code> in Bangla (শনিবার, ১২ ডিসেম্বর ২০২৬, রাত ১১:৫৯). Empty = the default message.</p>
+      {{ f }}{{ f.errors }}
+      <button class="btn small" formaction="{% url 'dashboard:registration_window_preview' %}" formtarget="_blank" name="which"
+              value="{% if f.name == 'before_message_html' %}before{% else %}after{% endif %}">Preview as students see it</button>
+    </div>
+    {% endif %}{% endfor %}
+  </div>
+  <div class="row"><button class="btn primary">Save</button>
+    {% if window.updated_by %}<span class="muted">Last changed {{ window.updated_at|date:"j M Y H:i" }} by {{ window.updated_by.full_name }}</span>{% endif %}</div>
+</form>
+{% else %}
+<dl class="facts">
+  <dt>Opens</dt><dd>{{ window.opens_at|date:status.date_format|default:"Straight away" }}</dd>
+  <dt>Closes</dt><dd>{{ window.closes_at|date:status.date_format|default:"Never" }}</dd>
+  <dt>Open or closed</dt><dd>{{ window.get_override_display }}</dd>
+</dl>
+<p class="muted">Only Super Admins can change these.</p>
+{% endif %}
+
+<h2 id="invites" class="section-head">Late-registration links</h2>
+<p class="lede">After the close, a link lets one student (or a few) register anyway, for example someone who missed the deadline because of
+  an email problem. The registration is real and is marked as made through the link.</p>
+{% if can_edit %}
+<form method="post" action="{% url 'dashboard:registration_invite_create' %}" class="edit-form">{% csrf_token %}
+  <div class="form-grid">
+    <div class="span2"><label for="{{ invite_form.note.id_for_label }}">{{ invite_form.note.label }}</label>{{ invite_form.note }}<small class="hint">{{ invite_form.note.help_text }}</small></div>
+    <div><label for="{{ invite_form.hours.id_for_label }}">{{ invite_form.hours.label }}</label>{{ invite_form.hours }}</div>
+    <div><label for="{{ invite_form.max_uses.id_for_label }}">{{ invite_form.max_uses.label }}</label>{{ invite_form.max_uses }}</div>
+  </div>
+  <div class="row"><button class="btn">Create link</button></div>
+</form>
+{% endif %}
+{% if invites %}
+<div class="scroll"><table class="data">
+  <thead><tr><th>For</th><th>Link</th><th>Used</th><th>Expires</th><th>Status</th><th>Created</th><th></th></tr></thead>
+  <tbody>{% for i in invites %}<tr>
+    <td>{{ i.note }}</td>
+    <td>{% if i.status == "Active" %}<input class="copy-link" readonly value="{{ public_url }}?invite={{ i.token }}" aria-label="Invite link" onfocus="this.select()">{% else %}<span class="muted">—</span>{% endif %}</td>
+    <td class="num">{{ i.uses }} / {{ i.max_uses }}</td>
+    <td class="nowrap">{{ i.expires_at|date:"j M H:i" }}</td>
+    <td><span class="tag {% if i.status == 'Active' %}ok{% endif %}">{{ i.status }}</span></td>
+    <td class="nowrap">{{ i.created_at|date:"j M H:i" }}{% if i.created_by %}<br><small class="muted">{{ i.created_by.full_name }}</small>{% endif %}</td>
+    <td>{% if can_edit and i.status == "Active" %}<form method="post" action="{% url 'dashboard:registration_invite_revoke' i.pk %}">{% csrf_token %}<button class="btn small">Revoke</button></form>{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<p class="empty">No links yet.</p>{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/richtext.js' %}" defer></script>{% endblock %}

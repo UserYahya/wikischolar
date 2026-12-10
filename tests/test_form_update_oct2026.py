@@ -209,8 +209,8 @@ class DashboardTests(WSTestCase):
         overview = next(g for g in viewer_groups if "dashboard:home" in g.url_names)
         self.assertEqual(overview.label, "")
         students = next(g for g in viewer_groups if "dashboard:students" in g.url_names)
-        # a viewer can't open archived records, but has saved searches
-        self.assertEqual([i.label for i in students.items], ["All students", "Saved searches"])
+        # a viewer can't open archived records, but has saved searches and sees the registration window
+        self.assertEqual([i.label for i in students.items], ["All students", "Saved searches", "Registration window"])
 
     def test_sidebar_renders_groups_open_on_current_page(self):
         self.client.force_login(self.super)
