@@ -107,7 +107,8 @@ WINDOW_STRFTIME = "%a %-d %b %Y, %-I:%M %p"  # the same, for Python
 
 def time_left(seconds):
     """(English, Bangla) words for a time left, to the minute and never rounded up:
-    "2 days 8 hours", "8 hours 12 minutes", "12 minutes", "less than a minute"."""
+    "2 days 8 hours", "8 hours 12 minutes", "12 minutes", "less than a minute"; Bangla with Bangla digits
+    ("২ দিন ৮ ঘণ্টা")."""
     seconds = max(0, int(seconds))
     days, rest = divmod(seconds, 86400)
     hours, minutes = rest // 3600, rest % 3600 // 60
@@ -122,8 +123,9 @@ def time_left(seconds):
         parts = [(minutes, "minute", "মিনিট")]
     else:
         return "less than a minute", "এক মিনিটেরও কম"
+    from apps.core.utils import to_bn_digits
     parts = [p for p in parts if p[0]] or parts[:1]
-    return " ".join(en(n, w) for n, w, _ in parts), " ".join(f"{n} {b}" for n, _, b in parts)
+    return " ".join(en(n, w) for n, w, _ in parts), " ".join(f"{to_bn_digits(n)} {b}" for n, _, b in parts)
 
 
 def window_message(window, which):

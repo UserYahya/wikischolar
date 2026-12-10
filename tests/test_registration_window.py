@@ -63,7 +63,7 @@ class OpenAndClosedTests(WindowCase):
         window(closes_at=self.now(days=2, hours=8, minutes=30), countdown_days=3)
         page = self.client.get("/")
         self.assertContains(page, '<span data-left="en">2 days 8 hours</span> left')
-        self.assertContains(page, '<span data-left="bn">2 দিন 8 ঘণ্টা</span> বাকি')
+        self.assertContains(page, '<span data-left="bn">২ দিন ৮ ঘণ্টা</span> বাকি')
         self.assertContains(page, "নিবন্ধন শেষ হবে")
         window(countdown_days=0)
         self.assertNotContains(self.client.get("/"), 'id="countdownBar"')
@@ -81,10 +81,10 @@ class OpenAndClosedTests(WindowCase):
             self.assertIn("2 days 8 hours", page)
 
     def test_time_left_words(self):
-        cases = {86400 * 2 + 3600 * 8 + 59: ("2 days 8 hours", "2 দিন 8 ঘণ্টা"),
-                 86400: ("1 day", "1 দিন"), 86400 + 60: ("1 day", "1 দিন"),
-                 3600 * 5 + 60 * 12 + 30: ("5 hours 12 minutes", "5 ঘণ্টা 12 মিনিট"),
-                 3600: ("1 hour", "1 ঘণ্টা"), 61: ("1 minute", "1 মিনিট"),
+        cases = {86400 * 2 + 3600 * 8 + 59: ("2 days 8 hours", "২ দিন ৮ ঘণ্টা"),
+                 86400: ("1 day", "১ দিন"), 86400 + 60: ("1 day", "১ দিন"),
+                 3600 * 5 + 60 * 12 + 30: ("5 hours 12 minutes", "৫ ঘণ্টা ১২ মিনিট"),
+                 3600: ("1 hour", "১ ঘণ্টা"), 61: ("1 minute", "১ মিনিট"),
                  59: ("less than a minute", "এক মিনিটেরও কম"), -5: ("less than a minute", "এক মিনিটেরও কম")}
         for seconds, words in cases.items():
             self.assertEqual(reg.time_left(seconds), words, seconds)

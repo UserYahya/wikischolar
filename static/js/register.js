@@ -630,7 +630,8 @@
       else return ["less than a minute", "এক মিনিটেরও কম"];
       const shown = parts.filter((p) => p[0]);
       const use = shown.length ? shown : parts.slice(0, 1);
-      return [use.map(([n, w]) => en(n, w)).join(" "), use.map(([n, , b]) => `${n} ${b}`).join(" ")];
+      const bnDigits = (n) => String(n).replace(/[0-9]/g, (c) => "০১২৩৪৫৬৭৮৯"[c]);
+      return [use.map(([n, w]) => en(n, w)).join(" "), use.map(([n, , b]) => `${bnDigits(n)} ${b}`).join(" ")];
     };
     const tickLeft = () => {
       const left = Math.max(0, Math.floor((end - Date.now()) / 1000));
