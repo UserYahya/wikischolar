@@ -49,7 +49,8 @@
     {% for f in form %}{% if f.name == "before_message_html" or f.name == "after_message_html" %}
     <div class="span2">
       <label for="{{ f.id_for_label }}">{{ f.label }}</label>
-      <p class="hint">Write it in English and Bangla. <code>{opens}</code> and <code>{closes}</code> become the date and time. Empty = the default message.</p>
+      <p class="hint">Write it in English and Bangla. <code>{opens}</code> and <code>{closes}</code> become the date and time in English (Sat 12 Dec 2026, 11:59 PM);
+        <code>{opens_bn}</code> and <code>{closes_bn}</code> in Bangla (শনিবার, ১২ ডিসেম্বর ২০২৬, রাত ১১:৫৯). Empty = the default message.</p>
       {{ f }}{{ f.errors }}
       <button class="btn small" formaction="{% url 'dashboard:registration_window_preview' %}" formtarget="_blank" name="which"
               value="{% if f.name == 'before_message_html' %}before{% else %}after{% endif %}">Preview as students see it</button>

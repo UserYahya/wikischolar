@@ -89,7 +89,9 @@ def register_page(request):
     if access == "open" and close and window.countdown_days and close - now <= timedelta(days=window.countdown_days):
         seconds = int((close - now).total_seconds())
         left_en, left_bn = services.time_left(seconds)
-        countdown = {"closes": timezone.localtime(close), "seconds": seconds, "left_en": left_en, "left_bn": left_bn}
+        from apps.core.utils import bn_datetime
+        countdown = {"closes": timezone.localtime(close), "closes_bn": bn_datetime(close), "seconds": seconds,
+                     "left_en": left_en, "left_bn": left_bn}
     test_until = services.test_mode_until(request) if access == "test" else None
     grace = services.grace_until(request, window) if access == "grace" else None
     return render(request, "registration/register.html", {

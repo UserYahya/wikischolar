@@ -129,17 +129,23 @@ def time_left(seconds):
 
 
 def window_message(window, which):
-    """The admin's message for "before" or "after", cleaned, with {opens} / {closes} filled in."""
+    """The admin's message for "before" or "after", cleaned, with {opens} / {closes} filled in (English)
+    and {opens_bn} / {closes_bn} (Bangla: "শনিবার, ১২ ডিসেম্বর ২০২৬, রাত ১১:৫৯")."""
     from django.utils.html import escape
 
     from apps.core.richtext import clean
+    from apps.core.utils import bn_datetime
     from .window_defaults import DEFAULT_AFTER, DEFAULT_BEFORE
     html = (window.before_message_html if which == "before" else window.after_message_html) or (
         DEFAULT_BEFORE if which == "before" else DEFAULT_AFTER)
 
     def fmt(d):
         return escape(timezone.localtime(d).strftime(WINDOW_STRFTIME)) if d else ""
-    return clean(html).replace("{opens}", fmt(window.opens_at)).replace("{closes}", fmt(window.close_time()))
+    def fmt_bn(d):
+        return escape(bn_datetime(d)) if d else ""
+    opens, closes = window.opens_at, window.close_time()
+    return (clean(html).replace("{opens_bn}", fmt_bn(opens)).replace("{closes_bn}", fmt_bn(closes))
+            .replace("{opens}", fmt(opens)).replace("{closes}", fmt(closes)))
 
 
 def start_email_verification(email, *, request):

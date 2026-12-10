@@ -15,6 +15,10 @@ affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md
   form's banner counts down live, from the server's time, so a wrong phone clock doesn't matter. Below a
   day it shows hours and minutes, then minutes. `{opens}` / `{closes}` in the closed-page messages
   include the weekday too.
+- **Bangla dates and numbers.** The Bangla line of the banner reads "নিবন্ধন শেষ হবে শনিবার, ১২ ডিসেম্বর
+  ২০২৬, রাত ১১:৫৯ (আর ২ দিন ৮ ঘণ্টা বাকি)।": Bangla weekday, month, digits and part of day
+  (`core.utils.bn_datetime`). New placeholders `{opens_bn}` / `{closes_bn}` for the Bangla part of the
+  closed-page messages; the default messages use them.
 
 ## 2026-12-09
 
