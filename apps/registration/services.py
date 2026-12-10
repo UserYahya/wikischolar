@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import logging
+import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone as dt_timezone
@@ -19,7 +20,8 @@ from apps.reference import services as reference
 
 from . import emails
 from .choices import FilledBy
-from .models import EditHistory, EmailVerification, RegistrationWindow, Student
+from .models import PHONE_REGEX, EditHistory, EmailVerification, RegistrationWindow, Student
+from .validators import normalize_phone
 
 CFG = settings.WIKISCHOLAR
 logger = logging.getLogger(__name__)
@@ -650,3 +652,30 @@ def archive_student(student, *, request, reason=""):
 def restore_student(student, *, request):
     student.restore()
     audit.record("student.restored", request=request, entity=student)
+
+
+def students_by_wikischolar_id(ids):
+    """Read-only lookup for other modules (exams): registered students by WikiScholar ID, with the
+    district, region and school loaded. Archived records are left out."""
+    return list(Student.objects.filter(wikischolar_id__in=list(ids)).select_related("district__region", "school"))
+
+
+def students_by_ids(ids):
+    """For other modules (exams): live students by primary key, as a queryset (for example to hand
+    to notifications.create_batch). Archived records are left out."""
+    return Student.objects.filter(pk__in=ids)
+
+
+def student_ids_by_contact(*, phone="", email=""):
+    """For other modules (exam attendance, when a student forgot the ID): primary keys of the live
+    students registered with exactly this guardian phone number or this email address. None when
+    what was given is not a whole phone number or email address; nothing is looked up then."""
+    if email:
+        email = email.strip()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            return None
+        return list(Student.objects.filter(email__iexact=email).values_list("pk", flat=True))
+    number = normalize_phone(phone)
+    if not re.fullmatch(PHONE_REGEX, number):
+        return None
+    return list(Student.objects.filter(phone=number).values_list("pk", flat=True))

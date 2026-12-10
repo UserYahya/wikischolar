@@ -196,7 +196,7 @@ Analytics) will plug into the same app.
 * **Sidebar**: the WikiScholar logo, then the tools in **collapsible groups** (*Overview*; *Statistics*;
   *Students*: All students, Archived records; *Schools & places*: Schools, Duplicate schools,
   Regions & districts; *Messaging*: Messages, System emails, Email & SMS settings;
-  *Administration*: Admins, Audit log). The group holding the current page opens by itself; a
+  *Exams*: Exams, Answer sheets; *Administration*: Admins, Audit log). The group holding the current page opens by itself; a
   group the admin can open only one tool of shows as a plain link. Modules choose the group with
   `register_nav(..., group="…")` (`apps/core/registry.py`).
 * **Overview**: totals, daily registrations, students per region/district, **how students heard
@@ -383,13 +383,183 @@ Analytics) will plug into the same app.
   * **Code:** `apps/notifications/providers/email.py` (the retry), `apps/notifications/failover.py`
     (the rest, kept in the cache; a cache outage means "try the main service first").
 
+### Exams (`/dashboard/exams/`)
+The offline rounds: one printed answer sheet for the whole year, a question paper made from an Excel
+file, and results made from **phone photos** of the answer sheets. It is the `apps/exams` module of
+this site (no separate site or sign-in). The committee's plan and the research behind it are in
+[`docs/EXAM_OMR_PLAN.md`](docs/EXAM_OMR_PLAN.md); what is built is described here.
+
+* **Order of work.** Answer sheet (OMR) first, then the exam with its questions, then students and
+  examiners. The pages follow it: an answer-sheet page has *New exam with this sheet*; saving a new
+  exam opens its *Question paper* tab; the tabs and the overview's "What to do, in order" list run
+  answer sheet → questions → students → examiners. Nothing is locked to that order: questions can be
+  uploaded and printed before any student or examiner is added.
+* **Who.** A **Super Admin** sets everything up and can open every exam. An **Examiner** (a role of
+  its own, created on Dashboard → Admins) sees only the *Exams* menu and only the exams they were
+  assigned to; any other exam answers 404, any other dashboard page 403. One examiner per exam is
+  the **lead** and is the only one who can submit it.
+* **Answer sheet** (Exams → Answer sheets, Super Admin). One design for the year: title, line under
+  the title, number of questions (5–100; up to 60 prints 20 rows per column, more prints 25),
+  option letters (ক খ গ ঘ with Bangla numerals, or A B C D), bubble colour (rose, marigold or grey:
+  light "drop-out" inks the reader ignores), instructions, footer, logo, and a **set code** (none,
+  or bubbles for 2, 3 or 4 sets: a small box left of the ID bubbles where the student writes the set
+  of their question paper and fills its bubble; nothing else on the sheet moves). The page shows a live
+  preview and gives a **print-ready A4 PDF**. Students write name, school, class, roll / student ID
+  (রোল / স্টুডেন্ট আইডি) and date
+  by hand, **each in its own box** with the label inside the top edge (the two signatures too), so
+  nobody has to guess where to write; `WS-2027-` is printed and they write the six digits of their ID
+  in six boxes and fill them as bubbles. **Everything a student reads is black**: labels, instructions,
+  notes and footer (the light ink is kept for the boxes, the bubbles and their letters), and the logo
+  is one solid black (`omr/logo-black.png`), so nothing prints grey. The instructions speak
+  impersonally ("…ভরাট করতে হবে", "…করা যাবে না"), never "তুমি করো". Answer bubbles are **4.4 mm**
+  across (5.0 mm until 10 December 2026) at the same places, so they fill faster; the reader finds
+  out which size a sheet was printed with, and sheets printed before still read. *Test a photo* reads a
+  photo of a filled test print and shows what was read. *Lock* the version before the bulk print:
+  a locked design can't be changed (copy it to make the next version; each version has its own
+  number printed on the sheet as black cells, so an old sheet is never read with the wrong layout).
+* **Who can be on an exam's list.** Registered students only. Archived records and **test
+  registrations** (made in the form's test mode, `TEST-…` IDs) are not found by ID, by name or by a
+  guardian's phone or email: a test registration can be deleted for good, and an exam's list must
+  never point at a student who can vanish.
+* **An exam** has a name, region (or national), venue, start and end time (Bangladesh time), the
+  **number of questions** (5–100), the **number of sets** (1–4), the answer sheet and the marks for
+  a correct answer and taken away for a wrong one (0 = no negative marking). The answer sheet can be
+  left at *Make a fitting answer sheet for me*: the exam then gets a sheet for exactly that number of
+  questions and sets (a sheet with those numbers is reused if there is one, otherwise one is made in
+  the look of the default sheet; the page says which). A sheet chosen by hand must have room for the
+  questions and set bubbles for the sets; the form says what is wrong otherwise. Once sheets are
+  scanned, the sheet and the number of questions are fixed, an exam without sets stays without, and
+  an exam with sets keeps at least two.
+* **Students.** Paste WikiScholar IDs (a column from Excel works; `789` means this year's
+  `WS-2027-000789`). Only registered students can be added; name, class, section, roll, SID, school,
+  district and region are **copied from registration** at that moment (*Refresh details from
+  registration* copies them again).
+* **Attendance** is taken on the Attendance page **at the door of the hall** (on a phone it shows one
+  block per student with large buttons): *Present* / *Absent*, and *With guardian* for a student who
+  is present (marking the student absent, or taking the mark off, takes the guardian off too). The
+  page keeps **who pressed it and when**: shown beside the student, and every change is in the Audit
+  log (`exam.attendance.marked`, `exam.attendance.guardian`). Pressing Present for a student who is
+  already present changes nothing, so the first click keeps its time and name when several people
+  mark at the door; the page asks the server again every 20 seconds and shows the others' marks. A
+  small count on top shows present of the total, came with a guardian, absent and not marked yet. A
+  student who **forgot the WikiScholar ID** is found by name, or by the guardian's phone number or
+  email address from registration: only a whole number or address matches, it is sent as a POST
+  (never in a URL), and the page never shows a phone number or an address. The **attendance
+  register** (PDF: ID, name, class, school, signature) is for signing in the exam room. Neither the
+  page nor the register carries the set.
+* **Messages** (tab on each exam, Super Admin). One email or SMS to a group of the exam's students:
+  everyone on the list, marked present, marked absent, attendance not marked, everyone with a result,
+  or the top N by rank (ties included; the last two exist after the exam is submitted, and the page
+  warns while results are not final). It is sent as a **normal named batch** of the Messages module:
+  same providers, chunked sending and the `send_queued` job for large groups, delivery status,
+  *Send remaining*, *Resend failed*, recipients CSV, and the Students "Message history" filter.
+  `{name}` and `{wikischolar_id}` are filled in per student; `{exam}`, `{venue}`, `{date}` and
+  `{time}` from the exam. Addresses and numbers are read from registration when sending (archived
+  students get nothing). "Only students who opted in" starts unticked, because an exam notice is
+  about an activity the student signed up for. The tab lists what was sent from this exam.
+* **Question paper.** Upload one `.xlsx`: headings *Question, A, B, C, D, Answer* (Bangla headings
+  and ক/খ/গ/ঘ answers also work; a template is offered). The file is checked (count, empty cells,
+  answers outside A–D, formulas, Bijoy-encoded Bangla) and a **black-and-white question paper PDF**
+  with no answers is made from it. Questions and answer key are stored **encrypted**, each upload
+  is a new version (old versions are kept), and every download is audited.
+* **Sets** (2–4, chosen on the exam form). Every set has the same questions and the same options;
+  only the **order of the questions** differs. Options are never shuffled, so a question's correct
+  letter is the same in every set. The orders are made once, when the first question file is
+  uploaded (no question sits at the same number in two sets), stored with the paper, and **carried
+  over unchanged** to every later version of the file, so a corrected file never moves a question.
+  Sets are named with the sheet's option letters (ক খ গ ঘ or A B C D). The Question paper tab gives
+  **one PDF per set**: the set is printed in a box at the top and, with the paper's version, at the
+  foot of every page ("সেট ক · v1"), and the first instruction tells the student to write that set on
+  the answer sheet and fill its bubble. The upload warns about a question that points at
+  another one ("উপরের প্রশ্ন…", "the passage above"), because its neighbour is somewhere else in the
+  other sets. With one set the paper is printed in the order of the file, as before.
+* **Marking with sets, and what stops a mistake.** A sheet's answers are stored as marked (numbered
+  as on the sheet) and are put back into the order of the uploaded file through *that sheet's set*
+  before they meet the key; the result keeps the set. The set is read like an answer and **never
+  guessed**: no bubble, two bubbles, an unclear mark, a set this exam does not have, or two photos of
+  one sheet that disagree all put the sheet under **Choose the set**, and it is not marked until a
+  person chooses (the page shows the set box cut from the photo; the question paper the student
+  handed in settles it). A clear bubble is also **checked against the
+  answers**: when another set gives far more correct answers than the marked one (12 more for 60
+  answered questions, 16 for 100, never fewer than 5), the sheet waits for a person. That catches a
+  student who filled the wrong bubble; nothing is ever changed on the strength of it. It cannot catch
+  a wrong bubble on a weak sheet that scores near chance in every set: there the clear bubble
+  stands. So the invigilator should look at the set box against the student's question paper when
+  collecting each sheet. (The set is not recorded anywhere else: attendance is taken at the door,
+  before anyone has a paper, and the register has no Set column.) A person's choice is kept
+  in the decisions history and noted in the results ("set chosen by a person"); only a Super Admin,
+  with a reason, can change a set that is already settled. Submitting and making the results final
+  check every sheet again and refuse while one is waiting. *Answer key and question statistics* lists
+  the **key of each set** for checking a sheet by hand; the statistics are per question as uploaded,
+  over all sets. An exam without sets ignores the set box.
+* **The answer key is hidden until the exam's end time** by the server's clock: before it, no page
+  shows it and no sheet can be scanned (so nothing can be marked early). After it, a Super Admin can
+  open *Answer key and question statistics* (each opening is audited).
+* **Scanning** (examiners, after the end time, on a phone). *Start the camera* opens the camera in
+  the page (needs HTTPS or localhost); *Use the phone's camera app* works everywhere. **The photo is
+  taken by itself:** hold the phone over a sheet, the four marks on the picture turn green as the
+  page finds the sheet's black corner squares, a line on the picture says what is missing (*Show the
+  whole sheet*, *Move closer*, *Hold the phone flat*, *Hold still…*), and when all four squares are
+  in view and the phone is still the photo is taken with a click. The page then says *Done. Put the
+  next sheet under the camera* and waits for the next sheet, so a pile is scanned without touching
+  the screen. *Take photo* still works at any time, and *Automatic: on / off* switches the automatic
+  photo off (the choice is remembered on that phone). One sheet per
+  photo; each photo is uploaded and read in about a second with a sound and a line on screen:
+  **Ready**, **Marks need a person**, **ID needs a person**, **Set needs a person**, *already scanned*, or *photo refused,
+  take it again* (blurred, cut off, wrong sheet version; a refused automatic photo is tried once
+  more by itself, and if that is refused too the picture says in red that this sheet was not read
+  until it is lifted or *Take photo* is tapped). The reader never guesses: a faint,
+  half-erased or double mark is left for a person. What it no longer sends to a person: an empty or
+  cleanly filled bubble on paper that is not flat, under uneven light, or on a print with a tinted
+  band (see *First real photos* below).
+* **Deciding** (Sheets). For each waiting sheet the examiner sees the handwritten name block and the
+  ID block cut from the photo, chooses the student (type the ID digits or the name; only students on
+  this exam's list), and for each doubtful question sees that row and presses ক / খ / গ / ঘ / Blank /
+  Several. **A button saves without loading the page again**: the row folds away with the choice
+  shown, the count, the answers table and the history update, the next row gets the focus, and after
+  the last one the page moves to the next waiting sheet. Examiners can decide **only what the reader flagged**; a Super Admin can change any
+  answer or the student, with a written reason. A sheet can be *set aside* (with a reason) and
+  restored. Every decision is kept forever with who and when.
+* **The same sheet twice** is recognised (same ID, same marks) and not counted twice; a second,
+  different sheet for the same student is held as a conflict for a person.
+* **Submit** (lead examiner): the page lists what is still open (sheets waiting, students without
+  a sheet who are not marked absent) and asks for the **number of paper sheets counted by hand**;
+  a note is required when the numbers don't match. Submitting marks every sheet and closes scanning.
+* **Results.** Rank, WikiScholar ID, name, class, section, roll, SID, school, district, region,
+  the set (exams with sets only), correct / wrong / blank, marks and a notes column (ID chosen by a
+  person, set chosen by a person, marks decided by a person, changed by a Super Admin). Equal marks **share a rank**; the tie-break is the committee's
+  decision and is not automated. Download as **Excel or CSV** (audited); the Super Admin's Excel can
+  also include guardian phone and email. Results are **provisional** until a Super Admin presses
+  *Make the results final*; a Super Admin can *Reopen* an exam with a reason.
+* **What protects it:** exam-scoped access, the time lock, encryption of questions and key, no
+  deleting of exams, papers, scans or sheets (database triggers), an append-only decisions table,
+  photos kept in a private folder (`exam-scans/`, never under `static/`) and shown only through a
+  signed-in, exam-scoped page, a separate short-lived process for reading each photo, and an audit
+  entry for every sensitive action (`exam.*` in the Audit log).
+* **Needs** the packages in `requirements-exams.txt` (numpy, OpenCV, Typst). Without them the rest
+  of the site works and the Exams pages say what is missing.
+* **First real photos (10 December 2026).** Four photographed sheets of a test print (100 questions,
+  5.0 mm bubbles) sent many rows to a person that needed nobody: empty bubbles, and cleanly filled
+  ones. The causes were measured on those photos and the reader was changed (ring following, local
+  baseline, a pen-stroke measure that ignores the printed ring and letter, version cells on a bowed
+  edge, corner squares at an angle; `docs/ARCHITECTURE.md`). On the same four photos the rows left
+  for a person went from 24 at their first reading on the test site (43 when the stored images are
+  read again with the old reader, which then also lost the ID or the set on three) to 4, all really
+  doubtful (one crossed-out bubble seen on two photos of the same sheet, another crossed-out bubble
+  and a half-filled one), with the ID and the set read on all four. Four photos are a start, not a trial.
+* **Still to do before the first round:** print the sheet as it is now (4.4 mm bubbles, black text)
+  on the real printer **in colour** (decided 10 December: the light rose ink stays), fill 20–30 with
+  the pens students will use, photograph them with the examiners' phones through the Scan page and
+  check every read. The automatic photo was tested with a simulated camera only, not yet on a phone.
+
 ### Roles
 | Role | Can |
 |---|---|
+| **Examiner** (assigned exams only) | the Exams pages of the exams a Super Admin assigned them to: attendance, scanning, deciding flagged marks, results of that exam; the lead examiner also submits (`exams.work`). No student list, schools, messages, statistics or settings; never the question paper or the answer key |
 | **Organiser** (statistics only) | the Overview and Statistics pages only: totals, registrations over time, breakdowns by region, district, gender, class, guardian and consent (`stats.view`). No student records, names, contact details, schools, messages or settings; the Overview hides links and to-do notices for them, and every other page answers 403 |
 | **Viewer** | + read and filter students, schools, locations, messages |
 | **Admin** | + edit/archive/export students, edit schools & locations, merge schools, send messages, read audit log, test the form in test mode |
-| **Super Admin** | + manage admins, email & SMS settings, system email wording, the registration window and late-registration links |
+| **Super Admin** | + manage admins, email & SMS settings, system email wording, the registration window and late-registration links; set up exams, answer sheets, question papers and examiners, see the answer key after the exam, change a read answer with a reason, make results final or reopen an exam (`exams.manage`) |
 
 ---
 
@@ -408,7 +578,10 @@ Analytics) will plug into the same app.
 | SMS | MiM SMS API v2 (`/V2/SMS`, transactional) |
 
 Python dependencies (`requirements.txt`): Django, psycopg[binary], gunicorn, whitenoise,
-cryptography, redis (optional).
+cryptography, redis (optional). The Exams module adds `requirements-exams.txt`: numpy,
+opencv-python-headless (reads the photos) and typst (typesets the answer sheet, question paper and
+register PDFs; Hind Siliguri fonts, OFL, are bundled in `apps/exams/omr/fonts/`). The Docker image
+installs both files; on cPanel install the second one only if the host can (the site runs without it).
 
 ---
 
@@ -425,9 +598,14 @@ functions, not by writing to another module's tables.
 | Registration | `apps/registration` | `students`, `email_verifications`, `edit_history` | public form, OTP, registering and editing students |
 | Notifications | `apps/notifications` | `email_batches`, `sms_batches`, `notification_logs`, `email_settings`, `sms_settings`, `email_templates` | providers (email/SMS), transactional + bulk sending, delivery webhooks, credentials, **system email registry** (editable wording) |
 | Dashboard | `apps/dashboard` | *(none)* | staff UI only, built on the other modules' services |
+| Exams | `apps/exams` | `exam_sheet_designs`, `exam_events`, `exam_staff`, `exam_candidates`, `exam_papers`, `exam_scans`, `exam_sheets`, `exam_decisions`, `exam_results` | offline rounds: answer-sheet design and PDF (`omr/spec.py`, `omr/render.py`), question paper from Excel (`xlsx.py`), encrypted papers and keys (`crypto.py`), reading phone photos (`omr/read.py`), decisions, marking, results. Its own pages under `/dashboard/exams/`, templates and static files inside the app |
 
 Dependency direction: `dashboard → registration → reference → core`, and
-`registration → notifications → core`. **Core depends on no feature module.**
+`registration → notifications → core`; `exams → registration, notifications, reference, core` (it
+reads students only through `registration.services` (the lists for an exam, and
+`student_ids_by_contact` for the attendance search) and keeps its own copy of the details on
+`exam_candidates`; it sends messages only through `notifications.services.create_batch` /
+`dispatch_batch`). No module depends on `exams`. **Core depends on no feature module.**
 
 ### Rules that keep modules from breaking each other
 1. A new feature goes in the module that owns the data, or in a **new app** under `apps/`.
@@ -506,6 +684,13 @@ These are enforced in code **and** in the database; changes must keep them true.
 | `/dashboard/registration-window/` | Registration window; `…/preview/` (POST), `…/test/start/` (POST), `…/test/stop/`, `…/test-registrations/` (+ `delete/`, POST), `…/invites/new/`, `…/invites/<id>/revoke/` (POST) |
 | `/dashboard/settings/system-emails/` | System emails (Super Admin) |
 | `/dashboard/account/password/` | change your own password (any admin) |
+| `/dashboard/exams/` | exams the signed-in person may open; `new/`, `<id>/` (overview), `<id>/edit/`, `<id>/candidates/`, `<id>/register.pdf`, `<id>/attendance/`, `<id>/examiners/` |
+| `/dashboard/exams/<id>/paper/` | upload the questions (Super Admin); `paper/questions.pdf` (an exam without sets), `paper/questions-set-<n>.pdf` (set 1–4 of an exam with sets), `paper/key/` (after the end time only); `/dashboard/exams/questions-template.xlsx` |
+| `/dashboard/exams/<id>/message/` | email or SMS to a group of the exam's students (`?group=all\|present\|absent\|unmarked\|result\|top&top=10&channel=email\|sms`); needs `exams.manage` and `messages.send` |
+| `/dashboard/exams/<id>/scan/` | scan page (live corner finder, automatic photo); `scan/upload/` (POST one photo, JSON answer; a refusal carries `reason`), `scan/stats/` |
+| `/dashboard/exams/<id>/sheets/` | scanned sheets; `sheets/next/` (next one waiting), `sheets/<n>/` (decide; a decision posted with `X-Requested-With: fetch` is answered in JSON, so the page does not reload), `sheets/<n>/image.jpg` (the photo, signed-in and exam-scoped) |
+| `/dashboard/exams/<id>/submit/`, `<id>/results/`, `<id>/results/download.xlsx` or `.csv` | submit, results, downloads (`?contacts=1` adds guardian phone and email for those who may export students) |
+| `/dashboard/exams/sheets-design/` | answer-sheet designs (Super Admin): `new/`, `<id>/`, `<id>/sheet.pdf`, `<id>/sheet.png`, `<id>/test/` |
 
 ---
 
@@ -675,6 +860,10 @@ The app reads real environment variables first, then a `.env` file next to `mana
 | `WS_INLINE_DISPATCH_MAX` | `300` | bulk batches up to this size are sent from the browser; bigger ones by `send_queued` |
 | `WS_INLINE_DISPATCH_SECONDS` | `20` | seconds of sending per browser request (keeps requests under host timeouts) |
 | `WS_EMAIL_FAILOVER_REST_MINUTES` | `10` | after the main email service fails, emails that may use the backup service go straight to it for this long before the main one is tried again (`0` = always try the main service first) |
+| `WS_EXAM_KEY` | derived from secret key | Fernet key that encrypts stored questions and answer keys. Set it once and keep it with the backups: papers saved under another key cannot be opened |
+| `WS_EXAM_SCANS_DIR` | `exam-scans/` next to `manage.py` | private folder for photos of answer sheets (personal data). Must survive updates and be backed up; never put it under `static/` |
+| `WS_EXAM_READER_SUBPROCESS` | `1` | read each photo in a separate short-lived Python process (`0` = inside the web process; used by the tests) |
+| `WS_EXAM_MAX_PHOTO_MB` | `12` | largest photo the scan page accepts |
 | `LOG_LEVEL` | `INFO` | |
 
 Templates: `.env.example` (Docker), `docs/cpanel.env.example` (cPanel).
@@ -742,7 +931,7 @@ requirements changed), `migrate`, `collectstatic --noinput`, then Restart.
 ```sh
 DJANGO_DEBUG=1 python manage.py test tests
 ```
-370 tests in `tests/`, run against **real PostgreSQL** (the integrity rules live in the
+544 tests in `tests/`, run against **real PostgreSQL** (the integrity rules live in the
 database). They cover the full registration flow, OTP, typo hints, English-only rules, school
 resolution, DB constraints and triggers, permissions on every page, edits and history,
 archive/restore, filters, batches, CSV export, bulk email/SMS, email & SMS settings (with a
@@ -775,8 +964,35 @@ saved searches (save, load, update, delete, shared visibility, owner / Super Adm
 fields). `tests/test_change_notice.py` covers the *Email the student about this change* box (unticked:
 no email; ticked: what changed with names, sent to the new address after an email change, one line for a
 relation changed to "other", no reason in the email, nothing when nothing changed, failures keep the edit
-and warn, audit) and the notice's editable wording. External calls (SMTP,
-MiM SMS) are mocked; no real messages are sent.
+and warn, audit) and the notice's editable wording. `tests/test_exams.py` covers the Exams module
+(it needs `requirements-exams.txt`): the sheet geometry and version cells (every single wrong cell is
+detected), the handwritten fields as separate boxes, the question file (headings, Bangla letters, bad rows, formulas), the reader on simulated
+phone photos made by `tests/omr_sim.py` (perspective, uneven light, noise, a phone held sideways or upside down; faint, erased
+and double marks flagged, never guessed; photos that are not this sheet refused; **a print as real
+ones turned out**: a patchy heavy print on bulged paper sends no blank or filled bubble to a person,
+a resting pen is ignored and a stroke is not, the version cells are found on a bowed top edge,
+corner squares are found at an angle, and sheets with the older 5.0 mm bubbles still read), the
+sheet's wording (impersonal, black labels, the solid black logo, স্টুডেন্ট আইডি) and migration
+`exams.0006` (stored old standard lines reworded, a line of one's own left alone), a decision button
+that saves without loading the page again, the scan page's parts and the refusal `reason`, the Examiner role
+(only its own exams, 404 and 403 elsewhere, the menu), the time lock on the answer key and scanning,
+adding students, attendance at the door (who and when, the first click standing, a guardian only
+with a present student, finding a student by a whole phone number or email address without showing
+either, the refresh feed, nothing after the results are final), the whole path from photos to
+results and downloads, examiners deciding only what
+was flagged, repeats and conflicts, submit rules, reopen and finalise, marking with negative marks
+and ranks with ties, the database refusing deletes and changes to decisions, **sets** (the set code
+on the sheet and that sheets without one do not move; a 100-question sheet read with its set; set
+orders that never share a place and survive a new paper version; one paper per set; a sheet of each
+set marked to the same result as the unshuffled key would give; an empty, double or unclear set
+bubble and two photos that disagree waiting for a person; a wrong bubble caught from the answers;
+no set code on the Attendance page or in the register;
+the check running when the paper arrives after scanning or the number of sets changes; an exam
+without sets ignoring the set box; no final results while a sheet waits; the migration giving old
+papers their orders), and messages to an
+exam's students (groups by attendance and rank, exam words filled in, the opt-in box, a stale count,
+archived students left out, Super Admin only). External calls
+(SMTP, MiM SMS) are mocked; no real messages are sent.
 
 ---
 
@@ -795,6 +1011,13 @@ apps/registration/                students, OTP, public form (templates/registra
 apps/notifications/               email/SMS providers, batches, logs, settings, html_email.py + templates/notifications/email.html
 apps/dashboard/                   staff UI: views/, templates/dashboard/, filters.py, forms.py,
                                   advanced.py (advanced search), models.py (saved searches)
+apps/exams/                       offline rounds: models, services.py (all rules), views, forms, xlsx.py (Excel in/out,
+                                  no library), crypto.py, sets.py (question order of each set, the wrong-set check);
+                                  omr/spec.py (sheet geometry), omr/render.py (Typst PDFs),
+                                  omr/read.py (photo reader, runs on its own), omr/fonts/, omr/logo-black.png; templates/exams/,
+                                  static/exams/ (scan.js and corners.js: camera page; sheet.js: decisions without a reload)
+requirements-exams.txt            numpy, OpenCV, Typst: needed only by apps/exams
+exam-scans/                       photos of answer sheets (git-ignored, private, back it up)
 static/css, static/js             public.css, dashboard.css, datefield.css, register.js, cascade.js, datefield.js
 static/vendor/air-datepicker/     date picker library (MIT), copied unchanged from npm
 templates/public_base.html        public page shell
@@ -804,7 +1027,7 @@ templates/_datefield_assets.html  CSS/JS for dd/mm/yyyy date fields (include in 
 data/reference_seed.json          regions/districts/thanas seed (sources and rules in its _comment)
 data/thana_mapping.csv            old "Upazila / Area" row → thana (reviewed; used by migration reference.0007)
 scripts/build_thana_seed.py       builds both from the BANBEIS list
-tests/                            test suite (base.py has fixtures and helpers)
+tests/                            test suite (base.py has fixtures and helpers; omr_sim.py makes simulated phone photos)
 docs/                             architecture, database, cPanel deployment, env template
 ```
 
@@ -827,7 +1050,13 @@ docs/                             architecture, database, cPanel deployment, env
 * **Field-level encryption** of phone, email and guardian name at rest.
 * **Background job queue** (Celery/RQ) instead of the cron-driven `send_queued` for large volumes.
 * **Guardian phone / consent for minors**: policy decision still open.
-* Phase 2 modules: Exams, CRM, Volunteers, Call-centre, Analytics (each as a new app).
+* **Exams, still open:** a proper trial with real printed sheets, pens and phones (four real photos
+  of a test print so far, 10 December 2026; the automatic photo on the scan page only with a
+  simulated camera); shuffling the options as well as the questions between sets; an automatic tie-break (ties share a rank
+  today); deleting sheet photos after a retention period (they are kept until someone removes the
+  folder's files by hand); two-factor sign-in for examiners; scanning without a connection.
+* Phase 2 modules: CRM, Volunteers, Call-centre, Analytics (each as a new app). Exams is built
+  (`apps/exams`).
 
 ---
 

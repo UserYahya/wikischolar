@@ -1,0 +1,44 @@
+{% extends "exams/base.html" %}
+{% load static %}
+{% block title %}Attendance · {{ event.name }}{% endblock %}
+{% block content %}
+{% include "exams/_head.html" %}
+<p class="lede">Mark each student as they come into the exam hall. The time and the person who marked it are kept. This list is checked against the scanned sheets before the exam is submitted.</p>
+<section class="figures small att-stats" id="att-counts" aria-label="Attendance so far">
+  <div><p class="fig"><span data-k="present">{{ c.present }}</span> <small>of <span data-k="candidates">{{ c.candidates }}</span></small></p><p>present</p></div>
+  <div><p class="fig" data-k="guardians">{{ c.guardians }}</p><p>came with a guardian</p></div>
+  <div><p class="fig" data-k="absent">{{ c.absent }}</p><p>absent</p></div>
+  <div><p class="fig" data-k="unmarked">{{ c.unmarked }}</p><p>not marked yet</p></div>
+</section>
+<form method="post" class="toolbar" id="att-find">{% csrf_token %}<input type="hidden" name="op" value="find">
+  <label for="att-q" class="visually-hidden">Find a student</label>
+  <input id="att-q" name="q" type="search" value="{{ find }}" placeholder="ID, name, phone or email" autocomplete="off" size="26">
+  <button class="btn small">Find</button>
+  {% if find %}<a class="btn small" href="{% url 'exams:attendance' event.pk %}">Show everyone</a>{% endif %}
+  <a class="btn small" href="{% url 'exams:register_pdf' event.pk %}">Attendance register (PDF)</a>
+</form>
+<p class="hint" id="att-note" role="status" data-hint="Forgot the WikiScholar ID? Type the guardian’s whole phone number or email address, as given at registration.">Forgot the WikiScholar ID? Type the guardian’s whole phone number or email address, as given at registration.</p>
+{% if rows %}
+<div class="scroll"><table class="data" id="att"{% if not event.is_final %} data-live="1"{% endif %}>
+  <thead><tr><th>WikiScholar ID</th><th>Student</th><th>Attendance</th><th>Guardian</th><th>Marked</th></tr></thead>
+  <tbody>{% for r in rows %}<tr data-id="{{ r.pk }}" data-find="{{ r.wikischolar_id|lower }} {{ r.name|lower }}">
+    <td class="wsid">{{ r.wikischolar_id }}</td>
+    <td>{{ r.name }}<br><small class="muted">{% if r.current_class %}Class {{ r.current_class }}{% endif %}{% if r.current_class and r.school_name %} · {% endif %}{{ r.school_name }}</small></td>
+    <td class="nowrap">
+      <form method="post" class="inline att-form">{% csrf_token %}
+        <input type="hidden" name="candidate" value="{{ r.pk }}">
+        <button class="btn small" name="mark" value="present" aria-pressed="{% if r.is_present %}true{% else %}false{% endif %}"{% if event.is_final %} disabled{% endif %}>Present</button>
+        <button class="btn small" name="mark" value="absent" aria-pressed="{% if r.is_present is False %}true{% else %}false{% endif %}"{% if event.is_final %} disabled{% endif %}>Absent</button>
+      </form></td>
+    <td class="nowrap">
+      <form method="post" class="inline att-form">{% csrf_token %}
+        <input type="hidden" name="candidate" value="{{ r.pk }}"><input type="hidden" name="op" value="guardian">
+        <button class="btn small" name="guardian" value="{% if r.guardian_present %}0{% else %}1{% endif %}" aria-pressed="{% if r.guardian_present %}true{% else %}false{% endif %}"{% if event.is_final or not r.is_present %} disabled{% endif %}>With guardian</button>
+      </form></td>
+    <td class="nowrap att-when"{% if r.is_present is not None and r.marked_at %} title="{{ r.marked_at|date:'d/m/Y H:i' }}"{% endif %}><small>{% if r.is_present is not None and r.marked_at %}{{ r.marked_at|date:"H:i" }}{% if r.marked_by %} · {{ r.marked_by.full_name }}{% endif %}{% endif %}</small></td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+{% elif find %}<p class="empty">No student on this exam matches “{{ find }}”. A phone number or an email address must be typed in full.</p>
+{% else %}<p class="empty">No students on this exam yet.{% if can_manage %} <a href="{% url 'exams:candidates' event.pk %}">Add them</a>.{% endif %}</p>{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{% static 'exams/attendance.js' %}" defer></script>{% endblock %}

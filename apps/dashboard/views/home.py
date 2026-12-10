@@ -2,10 +2,12 @@ from datetime import timedelta
 
 from django.db.models import Count, Q
 from django.db.models.functions import TruncDate
-from django.shortcuts import render
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import redirect, render
 from django.utils import timezone
 
-from apps.core.permissions import require_perm
+from apps.core.registry import nav_for
 from apps.notifications import services as notify
 from apps.notifications import sms_balance
 from apps.reference.models import District, Region, School, Thana
@@ -15,11 +17,17 @@ from apps.registration.models import Student
 from .window import window_status
 
 
-@require_perm("stats.view")
+@login_required
 def home(request):
     """Counts and charts only, so an Organiser (statistics only) can use it too. Links into the student,
-    school and place lists, and the to-do notices, are shown only to roles that can open them."""
+    school and place lists, and the to-do notices, are shown only to roles that can open them.
+    A role without the statistics (an Examiner) is sent to the first tool in its own menu instead."""
     can = request.user.has_perm_code
+    if not can("stats.view"):
+        tools = nav_for(request.user)
+        if not tools:
+            raise PermissionDenied("Missing permission: stats.view")
+        return redirect(tools[0].url_name)
     students = Student.objects.all()
     today = timezone.localdate()
     start = today - timedelta(days=13)

@@ -1,0 +1,22 @@
+{% extends "exams/base.html" %}
+{% block title %}Answer sheets{% endblock %}
+{% block content %}
+<header class="page-head"><h1>Answer sheets <span class="count">{{ rows|length }}</span></h1>
+  <a class="btn primary" href="{% url 'exams:design_new' %}">New version</a></header>
+<p class="lede">The printed answer sheet. One version can serve every exam of the year: print it once, in bulk.
+  Each version carries its own number in the black cells at the top right, so a photo of a different version is refused.</p>
+<div class="scroll"><table class="data">
+  <thead><tr><th>Name</th><th class="num">Version</th><th class="num">Questions</th><th>Set code</th><th>Colour</th><th>Letters</th><th>State</th><th></th></tr></thead>
+  <tbody>{% for d in rows %}<tr>
+    <td><a href="{% url 'exams:design' d.pk %}"><strong>{{ d.name }}</strong></a>{% if d.is_default %} <span class="tag ok">used for new exams</span>{% endif %}</td>
+    <td class="num">{{ d.form_code }}</td>
+    <td class="num">{{ d.question_count }}</td>
+    <td>{% if d.set_count > 1 %}{{ d.set_count }} sets{% else %}<span class="muted">none</span>{% endif %}</td>
+    <td>{{ d.get_ink_display }}</td>
+    <td lang="bn">{{ d.get_labels_display }}</td>
+    <td>{% if d.is_locked %}<span class="status delivered">Locked for printing</span>{% else %}<span class="status">Draft</span>{% endif %}</td>
+    <td class="nowrap"><a class="btn small" href="{% url 'exams:design_file' d.pk 'pdf' %}">PDF</a>
+      <a class="btn small" href="{% url 'exams:design_test' d.pk %}">Test a photo</a></td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}

@@ -1,0 +1,78 @@
+{% extends "exams/base.html" %}
+{% block title %}Results · {{ event.name }}{% endblock %}
+{% block content %}
+{% include "exams/_head.html" %}
+{% if event.is_open %}
+<p class="notice"><strong>Preview for Super Admins.</strong> The exam is not submitted yet: examiners do not see this, sheets may still change, and nothing can be downloaded.</p>
+{% elif event.is_final %}
+<p class="notice">Final results, fixed on {{ event.finalised_at|date:"d/m/Y H:i" }} by {{ event.finalised_by.full_name|default:"a Super Admin" }}.</p>
+{% else %}
+<p class="notice"><strong>Provisional.</strong> Submitted by {{ event.submitted_by.full_name|default:"the lead examiner" }} on {{ event.submitted_at|date:"d/m/Y H:i" }}; a Super Admin has not made them final yet. Do not announce them.</p>
+{% endif %}
+
+<div class="toolbar">
+  {% if not event.is_open %}
+  <a class="btn primary" href="{% url 'exams:results_download' event.pk 'xlsx' %}">Download (Excel)</a>
+  <a class="btn" href="{% url 'exams:results_download' event.pk 'csv' %}">Download (CSV)</a>
+  {% if can_manage %}<a class="link" href="{% url 'exams:results_download' event.pk 'xlsx' %}?contacts=1">Excel with guardian phone and email</a>{% endif %}
+  {% endif %}
+  <span class="muted">{{ rows|length }} marked · full marks {{ full_marks }}{% if paper %} · paper version {{ paper.version }}{% endif %}</span>
+</div>
+
+{% if rows %}
+<div class="scroll"><table class="data">
+  <thead><tr><th class="num">Rank</th><th>WikiScholar ID</th><th>Name</th><th>Class</th><th>School</th><th>District</th>{% if event.has_sets %}<th>Set</th>{% endif %}
+    <th class="num">Correct</th><th class="num">Wrong</th><th class="num">Blank</th><th class="num">Marks</th><th>Notes</th></tr></thead>
+  <tbody>{% for r in rows %}<tr>
+    <td class="num"><strong>{{ r.rank }}</strong></td>
+    <td class="wsid"><a href="{% url 'exams:sheet' event.pk r.sheet_id %}">{{ r.candidate.wikischolar_id }}</a></td>
+    <td>{{ r.candidate.name }}</td>
+    <td>{{ r.candidate.current_class }}</td>
+    <td><small>{{ r.candidate.school_name }}</small></td>
+    <td>{{ r.candidate.district_name }}</td>
+    {% if event.has_sets %}<td lang="bn">{{ r.set_name }}</td>{% endif %}
+    <td class="num">{{ r.correct }}</td><td class="num">{{ r.wrong_total }}</td><td class="num">{{ r.blank }}</td>
+    <td class="num"><strong>{{ r.marks }}</strong></td>
+    <td><small>{% if r.is_tied %}tied{% if r.flags %}; {% endif %}{% endif %}{{ r.flags }}</small></td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+<p class="hint">Equal marks share a rank (1, 2, 2, 4). The order inside a tie is not a ranking: the committee's tie-break rule decides it.</p>
+{% else %}<p class="empty">No sheet has been marked.</p>{% endif %}
+
+{% if unmarked %}
+<section class="panel">
+  <h2>Not marked <span class="count">{{ unmarked|length }}</span></h2>
+  <ul class="plain cols">{% for u in unmarked %}<li><span class="wsid">{{ u.wikischolar_id }}</span> {{ u.name }}
+    <span class="muted">{% if u.is_present is False %}absent{% else %}no sheet{% endif %}</span></li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if event.submit_note or event.sheets_collected is not None %}
+<section class="panel">
+  <h2>From the lead examiner</h2>
+  <dl class="facts">
+    <dt>Paper sheets collected</dt><dd>{{ event.sheets_collected|default_if_none:"—" }} (scanned: {{ c.sheets }}{% if c.void %}, set aside: {{ c.void }}{% endif %})</dd>
+    {% if event.submit_note %}<dt>Note</dt><dd>{{ event.submit_note }}</dd>{% endif %}
+  </dl>
+</section>
+{% endif %}
+
+{% if can_manage %}
+<section class="panel">
+  <h2>Super Admin</h2>
+  {% if event.status == "submitted" %}
+  <form method="post" class="toolbar">{% csrf_token %}<input type="hidden" name="op" value="final">
+    <button class="btn primary">Make the results final</button>
+    <span class="hint">Check the notes column and the answer key statistics first.</span></form>
+  <form method="post" class="toolbar">{% csrf_token %}<input type="hidden" name="op" value="recalculate">
+    <button class="btn">Mark every sheet again</button></form>
+  {% endif %}
+  {% if not event.is_open %}
+  <form method="post" class="toolbar">{% csrf_token %}<input type="hidden" name="op" value="reopen">
+    <label for="rr">Reopen the exam (examiners can scan and decide again). Why?</label>
+    <input id="rr" name="reason" required size="34" maxlength="255">
+    <button class="btn danger-btn">Reopen</button></form>
+  {% else %}<p class="hint">The lead examiner submits the exam; then it can be made final here.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

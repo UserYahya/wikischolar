@@ -1,0 +1,38 @@
+{% extends "exams/base.html" %}
+{% block title %}Students · {{ event.name }}{% endblock %}
+{% block content %}
+{% include "exams/_head.html" %}
+{% if not event.is_final %}
+<section class="panel">
+  <h2>Add students</h2>
+  <form method="post" class="edit-form-plain">{% csrf_token %}<input type="hidden" name="op" value="add">
+    <label for="ids">WikiScholar IDs, one per line (pasting a column from Excel works)</label>
+    <textarea id="ids" name="ids" rows="5" cols="40" placeholder="WS-2027-000123&#10;WS-2027-000456&#10;789"></textarea>
+    <p class="hint">A bare number means this year's ID: 789 is read as WS-2027-000789. Only registered students can be added; their name, class and school are copied from registration.</p>
+    <button class="btn primary">Add to this exam</button>
+  </form>
+</section>
+{% endif %}
+<div class="toolbar">
+  <a class="btn small" href="{% url 'exams:register_pdf' event.pk %}">Attendance register (PDF)</a>
+  {% if rows and not event.is_final %}<form method="post" class="inline">{% csrf_token %}<input type="hidden" name="op" value="refresh">
+    <button class="btn small" title="Copy names, classes and schools again from registration">Refresh details from registration</button></form>{% endif %}
+</div>
+{% if rows %}
+<div class="scroll"><table class="data">
+  <thead><tr><th>#</th><th>WikiScholar ID</th><th>Name</th><th>Class</th><th>Roll / SID</th><th>School</th><th>District</th><th></th></tr></thead>
+  <tbody>{% for r in rows %}<tr>
+    <td class="muted">{{ forloop.counter }}</td>
+    <td class="wsid">{{ r.wikischolar_id }}</td>
+    <td>{{ r.name }}</td>
+    <td>{{ r.current_class }}{% if r.section %} · {{ r.section }}{% endif %}</td>
+    <td>{{ r.class_roll|default:r.sid|default:"—" }}</td>
+    <td>{{ r.school_name }}</td>
+    <td>{{ r.district_name }}</td>
+    <td class="nowrap">{% if r.pk in with_sheet %}<span class="tag ok">sheet scanned</span>{% elif not event.is_final %}
+      <form method="post" class="inline">{% csrf_token %}<input type="hidden" name="op" value="remove"><input type="hidden" name="candidate" value="{{ r.pk }}">
+        <button class="btn small">Remove</button></form>{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<p class="empty">No students on this exam yet.</p>{% endif %}
+{% endblock %}

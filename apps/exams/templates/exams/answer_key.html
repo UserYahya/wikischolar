@@ -1,0 +1,31 @@
+{% extends "exams/base.html" %}
+{% block title %}Answer key · {{ event.name }}{% endblock %}
+{% block content %}
+{% include "exams/_head.html" %}
+<p class="crumb"><a href="{% url 'exams:paper' event.pk %}">Question paper</a></p>
+<h2>Answer key, version {{ paper.version }}</h2>
+<p class="lede">How the {{ total }} ready sheet(s) answered each question{% if set_rows %}, with the questions in the order of the uploaded file (every sheet is put back into that order through its own set){% endif %}. A question that very few got right, or where one wrong option was chosen by most, is worth checking against the key.</p>
+<div class="scroll"><table class="data">
+  <thead><tr><th class="num">#</th><th>Question</th><th>Correct</th>{% for l in letters %}<th class="num" lang="bn">{{ l }}</th>{% endfor %}<th class="num">Blank</th><th class="num">Several</th><th class="num">Correct %</th></tr></thead>
+  <tbody>{% for r in table %}<tr>
+    <td class="num">{{ r.n }}</td>
+    <td lang="bn">{{ r.text }}</td>
+    <td lang="bn"><strong>{{ r.letter }}</strong> {{ r.answer }}</td>
+    {% for p in r.picks %}<td class="num">{% if forloop.counter0 == r.key %}<strong>{{ p }}</strong>{% else %}{{ p }}{% endif %}</td>{% endfor %}
+    <td class="num">{{ r.blank }}</td><td class="num">{{ r.multi }}</td>
+    <td class="num">{% if r.percent is None %}–{% else %}{{ r.percent }}%{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+<p class="hint">If the key itself is wrong, upload a corrected file on the Question paper page with a note: every sheet is marked again from the new version, and the old version is kept.</p>
+{% if set_rows %}
+<h2>Key of each set</h2>
+<p class="lede">For checking a sheet by hand. For every number on a set's paper: the question printed there (its number in the uploaded file) and the correct option.</p>
+<div class="scroll"><table class="data set-key">
+  <thead><tr><th class="num">No. on the paper</th>{% for l in set_letters %}<th colspan="2">Set <span lang="bn">{{ l }}</span></th>{% endfor %}</tr></thead>
+  <tbody>{% for r in set_rows %}<tr>
+    <td class="num"><strong>{{ r.place }}</strong></td>
+    {% for cell in r.cells %}<td class="num muted">Q{{ cell.question }}</td><td lang="bn"><strong>{{ cell.letter }}</strong></td>{% endfor %}
+  </tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}
+{% endblock %}

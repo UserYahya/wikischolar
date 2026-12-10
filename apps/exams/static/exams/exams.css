@@ -1,0 +1,113 @@
+/* Exams module. Built on dashboard.css (same colours and controls); only what the exam pages add. */
+
+.exam-tabs { display: flex; flex-wrap: wrap; gap: .15rem 1.1rem; border-bottom: 1px solid var(--line); margin: -.25rem 0 1.25rem; }
+.exam-tabs a { padding: .45rem 0; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 600; font-size: .875rem; white-space: nowrap; }
+.exam-tabs a:hover { color: var(--green); }
+.exam-tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--green); }
+.exam-tabs .n { font-weight: 600; font-size: .75rem; color: var(--muted); }
+.exam-tabs .n.warn { background: var(--marigold-soft); color: #7A5100; padding: .1rem .4rem; border-radius: 99px; }
+.exam-foot { margin-top: 1.25rem; display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+
+.steps { margin: .5rem 0 0; padding-left: 1.4rem; display: grid; gap: .5rem; max-width: 75ch; }
+.steps li.done { color: var(--muted); }
+.steps li.done::marker { content: "✓  "; color: var(--green); }
+.plain.cols { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+textarea { font: inherit; padding: .5rem .6rem; border: 1px solid #B9C3BD; border-radius: 4px; max-width: 100%; }
+.att-form .btn[aria-pressed="true"][value="present"] { background: var(--green); border-color: var(--green); color: var(--white); }
+.att-form .btn[aria-pressed="true"][value="absent"] { background: var(--ink); border-color: var(--ink); color: var(--white); }
+.att-form .btn[name="guardian"][aria-pressed="true"] { background: var(--deep); border-color: var(--deep); color: var(--white); }
+.att-stats { margin: 1rem 0 .25rem; border: 1px solid var(--line); border-radius: 6px; }
+.att-stats .fig small { font-size: .9rem; font-weight: 600; color: var(--muted); }
+#att-find input[type="search"] { flex: 1 1 14rem; max-width: 24rem; }
+.att-when small { color: var(--muted); }
+#att td { vertical-align: middle; }
+#att .att-form { flex-wrap: nowrap; }
+#att tr[hidden] { display: none; }
+/* On a phone at the door: one block per student, with buttons big enough for a thumb. */
+@media (max-width: 760px) {
+  #att, #att tbody { display: block; }
+  #att thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  #att tbody tr { display: grid; grid-template-columns: auto 1fr; gap: .3rem .6rem; align-items: center; padding: .75rem .7rem; border-bottom: 1px solid var(--line); }
+  #att tbody tr[hidden] { display: none; }
+  #att td { display: block; padding: 0; border: 0; }
+  #att td:nth-child(1), #att td:nth-child(2), #att td:nth-child(5) { grid-column: 1 / -1; }
+  #att td:nth-child(5):empty, #att td.att-when small:empty { display: none; }
+  #att .btn.small { padding: .6rem .85rem; font-size: .875rem; }
+}
+
+/* ---- Scanner (phone first) */
+.scan-tally { font-size: 1.05rem; margin: 0 0 .75rem; }
+/* The stage takes the shape of the camera's own frame (--frame, set by scan.js), so the whole frame
+   is shown and the marks drawn over it sit exactly on the sheet's corner squares. */
+.scan-stage { position: relative; background: #111; border-radius: 6px; overflow: hidden; aspect-ratio: var(--frame, 0.75);
+  width: min(100%, 560px, calc(78vh * var(--frame, 0.75))); }
+.scan-stage[hidden] { display: none; }
+.scan-stage video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.scan-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.scan-stage.snap video { opacity: .55; }
+.scan-guide i.on { border-color: #35D08A; }
+.scan-hint { position: absolute; left: 0; right: 0; top: 0; margin: 0; padding: .5rem .8rem; font-weight: 600; color: #fff; background: rgba(0,0,0,.66); text-align: center; }
+.scan-hint:empty { display: none; }
+.scan-hint.hold { background: rgba(154,103,0,.94); }
+.scan-hint.done { background: rgba(10,107,75,.92); }
+.scan-hint.bad { background: rgba(163,29,29,.94); }
+.scan-guide { position: absolute; inset: 5% 7%; pointer-events: none; }
+.scan-guide i { position: absolute; width: 34px; height: 34px; border: 3px solid rgba(255,255,255,.9); }
+.scan-guide i:nth-child(1) { top: 0; left: 0; border-right: 0; border-bottom: 0; }
+.scan-guide i:nth-child(2) { top: 0; right: 0; border-left: 0; border-bottom: 0; }
+.scan-guide i:nth-child(3) { bottom: 0; left: 0; border-right: 0; border-top: 0; }
+.scan-guide i:nth-child(4) { bottom: 0; right: 0; border-left: 0; border-top: 0; }
+.scan-flash { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; padding: .6rem .8rem; font-weight: 600; color: #fff; background: rgba(0,0,0,.72); min-height: 2.6rem; }
+.scan-flash:empty { display: none; }
+.scan-flash.good { background: rgba(10,107,75,.92); }
+.scan-flash.ask { background: rgba(154,103,0,.95); }
+.scan-flash.bad { background: rgba(180,35,24,.95); }
+.scan-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0 .25rem; max-width: 560px; }
+.scan-actions .scan-shoot { flex: 1 1 100%; padding: 1.1rem; font-size: 1.1rem; }
+.scan-actions [hidden] { display: none; }
+.scan-h { margin-top: 1.5rem; }
+.scan-feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; max-width: 720px; }
+.scan-feed:empty { display: none; }
+.scan-feed li { background: var(--white); padding: .55rem .8rem; display: grid; grid-template-columns: 5.5rem 1fr; gap: .1rem .75rem; align-items: baseline; }
+.scan-feed .st { font-weight: 700; font-size: .8125rem; }
+.scan-feed .good .st { color: var(--green); }
+.scan-feed .ask .st { color: #7A5100; }
+.scan-feed .bad .st { color: var(--error); }
+.scan-feed .wait .st { color: var(--muted); }
+.scan-feed small { grid-column: 2; color: var(--muted); }
+
+/* ---- One sheet */
+.who-line { margin: .25rem 0 .5rem; }
+.crops { display: flex; flex-wrap: wrap; gap: .75rem; margin: .75rem 0; }
+.crop { background-repeat: no-repeat; background-color: var(--line-soft); border: 1px solid var(--line); border-radius: 4px; flex: none; max-width: 100%; }
+.doubt { display: grid; gap: .4rem; padding: .85rem 0; border-top: 1px solid var(--line-soft); justify-items: start; }
+.doubt-q { margin: 0; font-weight: 700; }
+.doubt-note { font-weight: 600; color: var(--green); margin-left: .35rem; }
+.doubt-note.bad { color: var(--error); }
+.doubt.saving .crop { opacity: .55; }
+.doubt.decided { padding: .45rem 0; }
+.doubt.decided .doubt-q { font-weight: 600; color: var(--muted); }
+.doubt-done { margin: .5rem 0; padding: .6rem .8rem; background: var(--paper); border-left: 0; border-radius: 4px; font-weight: 600; }
+.choices { display: flex; flex-wrap: wrap; gap: .4rem; }
+.choices .btn { min-width: 3.25rem; padding: .7rem .9rem; font-size: 1rem; }
+.answers { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr)); gap: 2px; }
+.answers li { display: flex; justify-content: space-between; gap: .4rem; padding: .2rem .45rem; background: var(--paper); border-radius: 3px; font-variant-numeric: tabular-nums; }
+.answers li span { color: var(--muted); font-size: .8125rem; }
+.answers li.doubt-cell { background: var(--marigold-soft); }
+.fix { margin-top: .9rem; }
+.fix summary, .fullsheet summary { cursor: pointer; font-weight: 600; }
+.fullsheet img { display: block; max-width: 100%; height: auto; margin-top: .75rem; border: 1px solid var(--line); }
+
+.set-key td, .set-key th { white-space: nowrap; }
+.set-key td.muted { font-size: .8125rem; }
+
+/* ---- Answer sheet design */
+.design-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 1.5rem; align-items: start; }
+.design-preview img { width: 100%; height: auto; border: 1px solid var(--line); background: var(--white); display: block; }
+@media (max-width: 1100px) { .design-cols { grid-template-columns: 1fr; } .design-preview { max-width: 420px; } }
+
+/* Messages tab */
+.msg-who { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; }
+.msg-who select { min-width: 15rem; }
+.msg-count { margin: 0 0 .35rem; }
+.msg-count strong { font: 700 1.4rem/1 var(--display); font-variant-numeric: tabular-nums; }

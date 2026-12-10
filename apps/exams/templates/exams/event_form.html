@@ -1,0 +1,29 @@
+{% extends "exams/base.html" %}
+{% block title %}{% if event %}Edit {{ event.name }}{% else %}New exam{% endif %}{% endblock %}
+{% block content %}
+<header class="page-head"><div>
+  <p class="crumb">{% if event %}<a href="{% url 'exams:event' event.pk %}">{{ event.name }}</a>{% else %}<a href="{% url 'exams:events' %}">Exams</a>{% endif %}</p>
+  <h1>{% if event %}Edit exam{% else %}New exam{% endif %}</h1></div></header>
+<form method="post" class="edit-form" novalidate>
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  <div class="form-grid">
+    {% for f in form %}
+    <div{% if f.name == "name" or f.name == "paper_instructions" %} class="span2"{% endif %}>
+      <label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
+      {{ f.errors }}
+      {% if f.help_text %}<p class="hint">{{ f.help_text }}</p>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% if form.has_sheets %}<p class="hint">Sheets have been scanned, so the answer sheet and the number of questions can no longer change.</p>
+  {% elif not event %}<p class="hint">Up to 100 questions fit on one answer sheet. With sets, every set gets its own question paper when the questions are uploaded, and the answer sheet gets a set code for the student to fill.</p>{% endif %}
+  <div class="actions"><button class="btn primary">Save</button>
+    <a class="link" href="{% if event %}{% url 'exams:event' event.pk %}{% else %}{% url 'exams:events' %}{% endif %}">Cancel</a></div>
+</form>
+{% if event %}
+<form method="post" action="{% url 'exams:event_archive' event.pk %}" class="exam-foot">{% csrf_token %}
+  <button class="btn small">{% if event.is_archived %}Restore to the list{% else %}Archive this exam{% endif %}</button>
+  <span class="hint">Archiving hides the exam from the list. Nothing is deleted.</span></form>
+{% endif %}
+{% endblock %}

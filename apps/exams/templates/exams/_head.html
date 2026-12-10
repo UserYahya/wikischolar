@@ -1,0 +1,26 @@
+{# Event heading and the tabs every event page shares. Needs: event, tab, can_manage, can_message, c, can_results. #}
+<header class="page-head">
+  <div>
+    <p class="crumb"><a href="{% url 'exams:events' %}">Exams</a></p>
+    <h1>{{ event.name }}
+      {% if event.status == "final" %}<span class="status delivered">Final</span>
+      {% elif event.status == "submitted" %}<span class="status queued">Submitted</span>
+      {% else %}<span class="status sent">Open</span>{% endif %}</h1>
+    <p class="lede">{{ event.starts_at|date:"l, j F Y" }}, {{ event.starts_at|date:"H:i" }}–{{ event.ends_at|date:"H:i" }}{% if event.venue %} · {{ event.venue }}{% endif %}{% if event.region %} · {{ event.region.name }}{% endif %}</p>
+  </div>
+  {% if can_manage and not event.is_final %}<a class="btn" href="{% url 'exams:event_edit' event.pk %}">Edit exam</a>{% endif %}
+</header>
+<nav class="exam-tabs" aria-label="Exam">
+  <a href="{% url 'exams:event' event.pk %}" {% if tab == "home" %}aria-current="page"{% endif %}>Overview</a>
+  {% if can_manage %}
+  <a href="{% url 'exams:paper' event.pk %}" {% if tab == "paper" %}aria-current="page"{% endif %}>Question paper</a>
+  <a href="{% url 'exams:candidates' event.pk %}" {% if tab == "candidates" %}aria-current="page"{% endif %}>Students <span class="n">{{ c.candidates }}</span></a>
+  <a href="{% url 'exams:staff' event.pk %}" {% if tab == "staff" %}aria-current="page"{% endif %}>Examiners</a>
+  {% endif %}
+  {% if can_message %}<a href="{% url 'exams:message' event.pk %}" {% if tab == "message" %}aria-current="page"{% endif %}>Messages</a>{% endif %}
+  <a href="{% url 'exams:attendance' event.pk %}" {% if tab == "attendance" %}aria-current="page"{% endif %}>Attendance</a>
+  <a href="{% url 'exams:scan' event.pk %}" {% if tab == "scan" %}aria-current="page"{% endif %}>Scan</a>
+  <a href="{% url 'exams:sheets' event.pk %}" {% if tab == "sheets" %}aria-current="page"{% endif %}>Sheets{% if c.open_items %} <span class="n warn">{{ c.open_items }}</span>{% endif %}</a>
+  {% if event.is_open %}<a href="{% url 'exams:submit' event.pk %}" {% if tab == "submit" %}aria-current="page"{% endif %}>Submit</a>{% endif %}
+  {% if can_results %}<a href="{% url 'exams:results' event.pk %}" {% if tab == "results" %}aria-current="page"{% endif %}>Results</a>{% endif %}
+</nav>

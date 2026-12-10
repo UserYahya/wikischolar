@@ -1,0 +1,49 @@
+{% extends "exams/base.html" %}
+{% block title %}{% if design %}{{ design.name }}{% else %}New answer sheet{% endif %}{% endblock %}
+{% block content %}
+<header class="page-head"><div>
+  <p class="crumb"><a href="{% url 'exams:designs' %}">Answer sheets</a></p>
+  <h1>{% if design %}{{ design.name }} <span class="count">version {{ design.form_code }}</span>{% else %}New answer sheet{% endif %}</h1></div>
+  {% if design %}<div class="row">
+    <a class="btn primary" href="{% url 'exams:design_file' design.pk 'pdf' %}">Download print-ready PDF</a>
+    <a class="btn" href="{% url 'exams:design_test' design.pk %}">Test a photo</a>
+    <a class="btn" href="{% url 'exams:event_new' %}?design={{ design.pk }}">New exam with this sheet</a></div>{% endif %}
+</header>
+{% if design and design.is_locked %}
+<p class="notice">Locked on {{ design.locked_at|date:"d/m/Y" }}: this version has been printed or scanned, so its layout cannot change. To change something, copy it as a new version.</p>
+{% elif design %}
+<p class="notice">Draft. Print a few, fill them in with different pens and try them with “Test a photo”. Lock the version before the bulk print.</p>
+{% endif %}
+<div class="design-cols">
+  <form method="post" class="edit-form" novalidate>
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    <div class="form-grid">
+      {% for f in form %}
+      <div{% if f.name == "instructions" or f.name == "footer" %} class="span2"{% endif %}>
+        {% if f.name == "show_logo" or f.name == "is_default" %}<label>{{ f }} {{ f.label }}</label>
+        {% else %}<label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% endif %}
+        {{ f.errors }}
+        {% if f.help_text %}<p class="hint">{{ f.help_text }}</p>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <p class="hint">Printing: A4, 100% scale (“actual size”, not “fit to page”), 80 gsm or heavier paper. Never photocopy a printed sheet: copies shift and darken.</p>
+    <div class="actions"><button class="btn primary">Save</button> <a class="link" href="{% url 'exams:designs' %}">Cancel</a></div>
+  </form>
+  {% if design %}
+  <div class="design-preview">
+    <img src="{% url 'exams:design_file' design.pk 'png' %}?v={{ design.updated_at|date:'U' }}" alt="Preview of the answer sheet" width="794" height="1123" loading="lazy">
+  </div>
+  {% endif %}
+</div>
+{% if design %}
+<div class="toolbar exam-foot">
+  {% if not design.is_locked %}<form method="post" class="inline">{% csrf_token %}<input type="hidden" name="op" value="lock">
+    <button class="btn">Lock for printing</button></form>{% endif %}
+  <form method="post" class="inline">{% csrf_token %}<input type="hidden" name="op" value="copy">
+    <button class="btn">Copy as a new version</button></form>
+  {% if events %}<span class="muted">Used by: {% for e in events %}{{ e.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

@@ -56,6 +56,7 @@ INSTALLED_APPS = [
     "apps.notifications",
     "apps.registration",
     "apps.dashboard",
+    "apps.exams",
 ]
 
 MIDDLEWARE = [
@@ -216,6 +217,19 @@ WIKISCHOLAR = {
     # batch page continues automatically); bigger ones are left to the send_queued cron job.
     "INLINE_DISPATCH_MAX": int(env("WS_INLINE_DISPATCH_MAX", "300")),
     "INLINE_DISPATCH_SECONDS": int(env("WS_INLINE_DISPATCH_SECONDS", "20")),
+}
+
+# ---- Exams module (offline rounds marked from phone photos of answer sheets)
+EXAMS = {
+    # Fernet key (or any long passphrase) that encrypts question papers and answer keys in the database.
+    # Empty = derived from DJANGO_SECRET_KEY. Changing either makes stored papers unreadable.
+    "KEY": env("WS_EXAM_KEY", ""),
+    # Private folder for the straightened sheet images. Never inside static/; served only to signed-in
+    # staff of that exam. In Docker this is a named volume (docker-compose.prod.yml).
+    "SCANS_DIR": Path(env("WS_EXAM_SCANS_DIR", "") or BASE_DIR / "exam-scans"),
+    # The photo reader runs in its own short-lived process, without this app's secrets in its environment.
+    "READER_SUBPROCESS": env_bool("WS_EXAM_READER_SUBPROCESS", True),
+    "MAX_PHOTO_MB": int(env("WS_EXAM_MAX_PHOTO_MB", "12")),
 }
 
 NOTIFICATIONS = {

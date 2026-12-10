@@ -27,7 +27,8 @@
 | Secure query interface for advanced users (5.2) | **Built** (2026-10-12) as a limited query builder: **advanced search** with ALL/ANY condition groups on Students and Schools (whitelisted fields only, no SQL, 5 s time limit) and **shared saved searches** |
 | Government school list (BANBEIS, 19,718 schools) with EIIN and government data; school names in capitals | **Built** (2026-10-12) |
 | Field-level encryption at rest (6) | **Not built**: TLS, disk encryption and least privilege are assumed; stored provider secrets are encrypted |
-| Phase 2+ modules (Section 9) | **Not started**; the module registry and architecture are ready for them |
+| Phase 2: Exam module (Section 9) | **Built, first version** (2026-12-06 to 2026-12-10, 10.6): offline rounds marked from phone photos of a printed answer sheet, with sets, attendance at the door and automatic photo capture. Four real photos of a test print read so far; a full trial with real prints, pens and phones is still to do |
+| Other Phase 2+ modules (Section 9) | **Not started**; the module registry and architecture are ready for them |
 
 ## 0. Context & Vision
 
@@ -452,4 +453,22 @@ Features and decisions added while building and testing the MVP. Each is live an
 5. ~~Saved queries / limited query builder (Section 5.2).~~ **Built** (advanced search + shared saved searches).
 6. Field-level encryption of phone, email and guardian name.
 7. A real job queue (Celery/RQ) if bulk volumes outgrow the cron-driven `send_queued`.
-8. Phase 2: the Exam module, as a new app using `wikischolar_id` (Section 9).
+8. ~~Phase 2: the Exam module, as a new app using `wikischolar_id` (Section 9).~~ **Built** (10.6).
+   Next for it: a trial with real printed sheets and phones, question-paper sets, a tie-break rule,
+   a retention period for sheet photos.
+
+### 10.6 Exams module (2026-12-06 to 2026-12-10)
+| Change | Why |
+|---|---|
+| New app `apps/exams` under Dashboard → Exams, not a separate site | one sign-in, one audit log, one database; results need the registration data |
+| New role **Examiner** (only the exams it is assigned to); the exam admin is the existing **Super Admin** | the committee's decision; an "Organiser (statistics only)" role already existed |
+| One answer-sheet design for the year, as a print-ready PDF, with `WS-2027-` printed and the six ID digits as bubbles | one print run for every round; the ID is read by machine and checked against the exam's list |
+| Question paper PDF from an Excel file; questions and key stored encrypted; key and scanning locked until the end time | the paper and the key are the most sensitive data of a round |
+| Phone photos read on the server; unclear marks and IDs go to a person; every decision kept | "0 error" means never guessing; 100 sheets in 15 minutes means most sheets need no person |
+| Lead examiner submits with a hand count of sheets; a Super Admin makes results final | two steps and two people between a photo and an announced result |
+| 5–100 questions and 1–4 **sets** per exam (same questions, different order, a set code on the sheet); a sheet is marked only by the key of its own set, and an unclear set waits for a person (9 Dec) | neighbours cannot copy; a set must never cause a wrong result |
+| **Attendance at the door of the hall** on the Attendance page (present, with a guardian, who marked it and when; search by ID, name, or a whole guardian phone or email); the register PDF is for signatures in the room (9 Dec) | the head of the exam team's decision; a student who forgot the ID can still be found |
+| A *Messages* tab on each exam: one email or SMS to a group of its students, sent through the Messages module (9 Dec) | venue and result notices go to exactly the students of that exam |
+| Handwritten fields are closed boxes; text is black and larger, the logo solid black, the instructions impersonal, the field named রোল / স্টুডেন্ট আইডি; answer bubbles 4.4 mm (9–10 Dec) | the first test prints: nobody knew where to write, grey text was hard to read, 5 mm bubbles took long to fill |
+| The reader follows the printed rings, compares a bubble with the empty ones around it and counts pen strokes separately (10 Dec) | the first real photos sent blank and cleanly filled rows to a person; paper is never flat and light never even. It still never guesses |
+| The Scan page takes the photo by itself when the four corner squares are in view and still; a decision button saves without loading the page again (10 Dec) | a pile of sheets is scanned without touching the screen; deciding a row no longer jumps back to the top |

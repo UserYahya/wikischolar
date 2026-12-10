@@ -1,0 +1,25 @@
+{% extends "exams/base.html" %}
+{% block title %}Exams{% endblock %}
+{% block content %}
+<header class="page-head"><h1>Exams <span class="count">{{ events|length }}</span></h1>
+  {% if can_manage %}<a class="btn primary" href="{% url 'exams:event_new' %}">New exam</a>{% endif %}</header>
+<p class="lede">{% if can_manage %}Offline rounds marked from phone photos of the answer sheets. The order: make the
+  <a href="{% url 'exams:designs' %}">answer sheet (OMR)</a>, create the exam and upload its questions, then add students and examiners.
+  {% else %}The exams you are assigned to. Scanning opens when an exam's time is over.{% endif %}</p>
+{% if can_manage and not reader_ok %}<p class="notice">The sheet reader is not installed on this server, so photos cannot be read yet.
+  Install it with <code>pip install -r requirements-exams.txt</code> and restart the app.</p>{% endif %}
+{% if events %}
+<div class="scroll"><table class="data">
+  <thead><tr><th>Exam</th><th>When</th><th>Region</th><th class="num">Students</th><th class="num">Sheets</th><th class="num">Waiting</th><th>Status</th></tr></thead>
+  <tbody>{% for e in events %}<tr>
+    <td><a href="{% url 'exams:event' e.pk %}"><strong>{{ e.name }}</strong></a>{% if e.venue %}<br><small class="muted">{{ e.venue }}</small>{% endif %}</td>
+    <td class="nowrap">{{ e.starts_at|date:"d/m/Y" }}<br><small class="muted">{{ e.starts_at|date:"H:i" }}–{{ e.ends_at|date:"H:i" }}</small></td>
+    <td>{{ e.region.name|default:"National" }}</td>
+    <td class="num">{{ e.c.candidates }}</td>
+    <td class="num">{{ e.c.sheets }}</td>
+    <td class="num">{{ e.c.open_items|default:"–" }}</td>
+    <td>{% if e.status == "final" %}<span class="status delivered">Final</span>{% elif e.status == "submitted" %}<span class="status queued">Submitted</span>{% elif e.has_ended %}<span class="status sent">Marking</span>{% else %}<span class="status">Not over yet</span>{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<p class="empty">{% if can_manage %}No exam yet. Make the <a href="{% url 'exams:designs' %}">answer sheet</a> first, then “New exam”; the questions are uploaded right after.{% else %}You are not assigned to any exam yet. A Super Admin assigns examiners.{% endif %}</p>{% endif %}
+{% endblock %}

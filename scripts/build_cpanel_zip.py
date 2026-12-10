@@ -13,7 +13,7 @@ import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "dist" / "wikischolar-cpanel.zip"
-SKIP_DIRS = {".venv", ".pgsql", ".pgdata", "__pycache__", "dist", ".claude", "staticfiles", ".git", "scripts"}
+SKIP_DIRS = {".venv", ".pgsql", ".pgdata", "__pycache__", "dist", ".claude", "staticfiles", ".git", "scripts", "exam-scans"}
 SKIP_FILES = {".env", ".env.bak", "run-dev.ps1"}
 
 
