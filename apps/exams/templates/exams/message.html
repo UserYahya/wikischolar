@@ -1,0 +1,70 @@
+{% extends "exams/base.html" %}
+{% load static %}
+{% block title %}Messages · {{ event.name }}{% endblock %}
+{% block content %}
+{% include "exams/_head.html" %}
+<p class="lede">Send one email or SMS to this exam's students. It goes out as a normal named batch: the same
+  sending, delivery status, “Send remaining” and “Resend failed” as on <a href="{% url 'dashboard:batches' %}">Messages</a>.</p>
+
+<form method="post" class="edit-form" id="examMessage" data-url="{% url 'exams:message' event.pk %}">
+  {% csrf_token %}
+  <input type="hidden" name="confirm_count" value="{{ count }}">
+  {% if form.errors %}<p class="error-box">Fix the highlighted fields.</p>{% endif %}
+
+  <div class="msg-who">
+    <div><label for="mgroup">Who gets it</label>
+      <select id="mgroup" name="group" data-reload>
+        {% for code, label in groups %}<option value="{{ code }}" {% if code == group %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></div>
+    <div id="topRow" {% if group != "top" %}hidden{% endif %}><label for="mtop">How many</label>
+      <input id="mtop" name="top" type="number" min="1" max="10000" value="{{ top }}" data-reload style="width:6rem"></div>
+    <p class="msg-count"><strong>{{ count }}</strong> recipient{{ count|pluralize }}{% if channel == "email" and opted %} (opted in, of {{ total_in_group }}){% endif %}</p>
+  </div>
+  {% if not count %}<p class="error-box" role="status">
+    {% if channel == "email" and opted and total_in_group %}None of the {{ total_in_group }} student{{ total_in_group|pluralize }} in this group opted in to email updates. Untick the box below to reach them.
+    {% elif group == "result" or group == "top" %}{% if has_results %}Nobody is in this group.{% else %}There are no results yet. They exist after the lead examiner submits the exam.{% endif %}
+    {% elif group == "all" %}No students are on this exam's list yet. <a href="{% url 'exams:candidates' event.pk %}">Add students</a> first.
+    {% else %}Nobody is in this group. Attendance is marked on the <a href="{% url 'exams:attendance' event.pk %}">Attendance</a> tab.{% endif %}
+  </p>{% endif %}
+  {% if group == "result" or group == "top" %}{% if not event.is_final and has_results %}<p class="notice">These results are not final yet. Make them final before telling students about a result.</p>{% endif %}{% endif %}
+
+  <div><label for="id_name">Batch name</label>{{ form.name }}{{ form.name.errors }}
+    <p class="hint">Required, in English. It is how you find this send later on the Messages page.</p></div>
+  <fieldset><legend>Channel</legend>
+    <label class="inline"><input type="radio" name="channel" value="email" data-reload {% if channel == "email" %}checked{% endif %}> Email</label>
+    <label class="inline"><input type="radio" name="channel" value="sms" data-reload {% if channel == "sms" %}checked{% endif %}> SMS</label>
+  </fieldset>
+  <label class="inline" id="optRow"><input type="checkbox" name="opted_in_only" data-reload {% if opted %}checked{% endif %}> Only students who opted in to email updates</label>
+  <p class="hint" id="optHint">Leave it unticked for notices a student needs for this exam (date, venue, what to bring). Tick it for anything else.</p>
+  <div id="subjectRow"><label for="id_subject">Subject</label>{{ form.subject }}{{ form.subject.errors }}</div>
+  <label for="id_body">Message</label>{{ form.body }}{{ form.body.errors }}
+  <p class="hint">Filled in for each student: <code>{name}</code>, <code>{wikischolar_id}</code>. Filled in from this exam:
+    {% for w in words %}<code>{{ w }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}
+    (now: {{ event.name }}{% if event.venue %}, {{ event.venue }}{% endif %}, {{ event.starts_at|date:"d/m/Y" }}, {{ event.starts_at|date:"g:i A" }}).</p>
+  <p class="hint" id="smsCount" hidden></p>
+  <div class="row"><button class="btn primary" {% if not count %}disabled{% endif %}>Send to {{ count }} recipient{{ count|pluralize }}</button></div>
+</form>
+
+<section class="panel">
+  <h2>Sent from this exam</h2>
+  {% if sent %}
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Batch name</th><th>Code</th><th>Channel</th><th>To</th><th class="num">Recipients</th>
+      <th class="num">Delivered</th><th class="num">Not delivered</th><th class="num">Queued</th><th>Status</th><th>Created</th></tr></thead>
+    <tbody>{% for b in sent %}<tr>
+      <td><a href="{% url 'dashboard:batch' b.batch_code %}">{{ b.name|default:"(unnamed)" }}</a></td>
+      <td><a class="wsid" href="{% url 'dashboard:batch' b.batch_code %}">{{ b.batch_code }}</a></td>
+      <td>{% if b.channel == "email" %}Email{% else %}SMS{% endif %}</td>
+      <td>{{ b.filter_snapshot.exam_group }}</td>
+      <td class="num">{{ b.recipient_count }}</td>
+      <td class="num">{{ b.n_delivered }}</td>
+      <td class="num">{% if b.n_not_delivered %}<a href="{% url 'dashboard:batch' b.batch_code %}?status=not_delivered">{{ b.n_not_delivered }}</a>{% else %}0{% endif %}</td>
+      <td class="num">{{ b.n_queued }}</td>
+      <td>{{ b.get_status_display }}</td>
+      <td class="nowrap">{{ b.created_at|date:"j M Y H:i" }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="empty">Nothing sent from this exam yet.</p>{% endif %}
+</section>
+{% endblock %}
+{% block scripts %}<script src="{% static 'exams/message.js' %}"></script>{% endblock %}

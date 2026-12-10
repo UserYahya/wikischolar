@@ -446,6 +446,22 @@ def find_batches(*, q="", channel="", problems=False, limit=200):
     return sorted(chain(*found), key=lambda b: b.created_at, reverse=True)[:limit]
 
 
+def batches_from(key, value, limit=50):
+    """Batches whose stored recipient filter has `key` = `value` (the messages sent from one exam, say),
+    newest first, with the same per-status counts as find_batches."""
+    from itertools import chain
+
+    from django.db.models import Count, Q
+    counts = {
+        "n_delivered": Count("logs", filter=Q(logs__status=NotificationLog.Status.DELIVERED)),
+        "n_not_delivered": Count("logs", filter=Q(logs__status__in=NotificationLog.NOT_DELIVERED)),
+        "n_queued": Count("logs", filter=Q(logs__status=NotificationLog.Status.QUEUED)),
+    }
+    found = [model.objects.select_related("created_by").filter(**{f"filter_snapshot__{key}": value})
+             .annotate(**counts).order_by("-created_at")[:limit] for model in (EmailBatch, SmsBatch)]
+    return sorted(chain(*found), key=lambda b: b.created_at, reverse=True)[:limit]
+
+
 def recent_batches(limit=200):
     """(batch_code, label) pairs for pickers, newest first."""
     rows = [*EmailBatch.objects.values_list("batch_code", "name", "created_at")[:limit],

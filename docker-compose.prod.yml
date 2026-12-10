@@ -44,6 +44,9 @@ services:
         python manage.py migrate --noinput &&
         python manage.py seed_reference --if-empty &&
         exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --worker-class gthread --workers 3 --threads 4 --timeout 120 --max-requests 2000 --max-requests-jitter 200 --access-logfile -
+    # Photos of answer sheets (Exams module). A named volume, so they survive rebuilds; back it up
+    # together with the database.
+    volumes: [examscans:/app/exam-scans]
 
   worker:
     # Sends queued bulk messages for batches larger than WS_INLINE_DISPATCH_MAX. Run exactly one.
@@ -89,5 +92,6 @@ services:
 
 volumes:
   pgdata:
+  examscans:
   caddy_data:
   caddy_config:

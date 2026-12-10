@@ -1,0 +1,31 @@
+{% extends "exams/base.html" %}
+{% block title %}Test a photo · {{ design.name }}{% endblock %}
+{% block content %}
+<header class="page-head"><div>
+  <p class="crumb"><a href="{% url 'exams:design' design.pk %}">{{ design.name }}</a></p>
+  <h1>Test a photo</h1></div></header>
+<p class="lede">Print this version, fill it in, photograph it with a phone and upload the photo. This shows exactly what the reader sees. Nothing is saved.</p>
+{% if not reader_ok %}<p class="notice">The sheet reader is not installed on this server: <code>pip install -r requirements-exams.txt</code>.</p>{% endif %}
+<form method="post" enctype="multipart/form-data" class="toolbar">{% csrf_token %}
+  <label for="photo" class="visually-hidden">Photo</label>
+  <input id="photo" type="file" name="photo" accept="image/*" required>
+  <button class="btn primary">Read it</button>
+</form>
+{% if result %}
+  {% if result.ok %}
+  <section class="panel">
+    <h2>Read</h2>
+    <dl class="facts">
+      <dt>ID bubbles</dt><dd><code>{{ result.id }}</code>{% if "?" in result.id %} <span class="tag">? = not clear</span>{% endif %}</dd>
+      {% if result.has_set %}<dt>Set code</dt><dd><b lang="bn">{{ result.set }}</b>{% if result.set_flag %} <span class="tag">a person would be asked to choose the set</span>{% endif %}</dd>{% endif %}
+      <dt>Marked questions</dt><dd>{{ result.marked }} of {{ result.answers|length }}</dd>
+      <dt>Unsure</dt><dd>{{ result.unsure }}{% if result.unsure %} (a person would be asked){% endif %}</dd>
+      <dt>Fit</dt><dd>largest offset {{ result.quality.max_offset_mm }} mm · sharpness {{ result.quality.sharp }}</dd>
+    </dl>
+    <ol class="answers">{% for a in result.answers %}<li{% if a.flag %} class="doubt-cell"{% endif %}><span>{{ a.q }}</span> <b lang="bn">{{ a.label }}</b></li>{% endfor %}</ol>
+  </section>
+  {% else %}
+  <section class="panel danger"><h2>Refused</h2><p>{{ result.message }}</p></section>
+  {% endif %}
+{% endif %}
+{% endblock %}

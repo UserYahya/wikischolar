@@ -1,0 +1,41 @@
+{% extends "exams/base.html" %}
+{% block title %}Submit · {{ event.name }}{% endblock %}
+{% block content %}
+{% include "exams/_head.html" %}
+{% if not event.is_open %}
+<p class="notice">This exam was submitted on {{ event.submitted_at|date:"d/m/Y H:i" }}. <a href="{% url 'exams:results' event.pk %}">See the results</a>.</p>
+{% else %}
+<section class="panel figures small">
+  <div><p>Students on the list</p><p class="fig">{{ c.candidates }}</p></div>
+  <div><p>Marked present</p><p class="fig">{{ c.present }}</p></div>
+  <div><p>Sheets scanned</p><p class="fig">{{ c.sheets }}</p></div>
+  <div><p>Ready to mark</p><p class="fig">{{ c.ok }}</p></div>
+  <div><p>Waiting for a person</p><p class="fig">{{ c.open_items }}</p></div>
+</section>
+
+{% if problems %}
+<section class="panel danger">
+  <h2>Not ready to submit</h2>
+  <ul>{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul>
+  {% if c.open_items %}<p><a class="btn primary" href="{% url 'exams:next_sheet' event.pk %}">Decide the waiting sheets</a></p>{% endif %}
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>Submit the exam</h2>
+  {% if not is_lead %}<p class="empty">Only the lead examiner can submit. Tell them when every sheet is scanned and decided.</p>
+  {% else %}
+  <form method="post" class="edit-form-plain">{% csrf_token %}
+    <label for="sc">How many paper sheets did you collect? Count them by hand.</label>
+    <input id="sc" name="sheets_collected" type="number" min="0" inputmode="numeric" required style="width:8rem">
+    <label for="sn">Note (needed when the numbers do not match)</label>
+    <textarea id="sn" name="note" rows="3" cols="50" placeholder="e.g. one student left without handing in a sheet"></textarea>
+    {% if c.present_without_sheet %}<p class="hint">{{ c.present_without_sheet }} student(s) marked present have no sheet. See <a href="{% url 'exams:sheets' event.pk %}?show=all">Sheets</a>.</p>{% endif %}
+    {% if c.absent_with_sheet %}<p class="hint">{{ c.absent_with_sheet }} student(s) marked absent have a sheet. Correct the attendance or the sheet.</p>{% endif %}
+    <p class="hint">Submitting marks every ready sheet and closes scanning. After that only a Super Admin can reopen the exam.</p>
+    <button class="btn primary"{% if problems %} disabled{% endif %}>Submit and see the results</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

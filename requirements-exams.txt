@@ -1,0 +1,6 @@
+# Extra packages for the Exams module (answer-sheet PDF, question paper, reading phone photos).
+# The rest of the site runs without them: the Exams pages then say what is missing.
+#   pip install -r requirements.txt -r requirements-exams.txt
+numpy>=2.0
+opencv-python-headless>=4.10   # reads the photos; "headless" needs no display libraries
+typst>=0.13                    # typesets the PDFs (Bangla shaping included, fonts are bundled)

@@ -1,0 +1,64 @@
+{% extends "exams/base.html" %}
+{% block title %}Question paper · {{ event.name }}{% endblock %}
+{% block content %}
+{% include "exams/_head.html" %}
+<p class="lede">Upload one Excel file with the questions, four options and the correct answer. {% if set_papers %}The printable question paper of each of the {{ set_papers|length }} sets is made from it.{% else %}The printable question paper is made from it.{% endif %}
+  The answers are stored encrypted and are shown to no one, here or anywhere else, until the exam ends
+  (<strong>{{ event.ends_at|date:"j F Y, H:i" }}</strong>).</p>
+
+{% if errors %}
+<section class="panel danger">
+  <h2>The file was not saved</h2>
+  <ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+  {% if warnings %}<p class="hint">Also check:</p><ul class="hint">{% for w in warnings %}<li>{{ w }}</li>{% endfor %}</ul>{% endif %}
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>{% if paper %}Replace the questions{% else %}Upload the questions{% endif %}</h2>
+  {% if event.is_final %}<p class="empty">The results are final. Reopen the exam to change the paper.</p>{% else %}
+  <form method="post" enctype="multipart/form-data" class="edit-form-plain">{% csrf_token %}
+    <label for="{{ form.file.id_for_label }}">Question file (.xlsx), {{ event.question_count }} questions</label>
+    {{ form.file }}{{ form.file.errors }}
+    <label for="{{ form.note.id_for_label }}">Note {% if c.sheets %}(needed: sheets are already scanned){% else %}(optional){% endif %}</label>
+    {{ form.note }}{{ form.note.errors }}
+    <p class="hint">Headings in the first row: <strong>Question, A, B, C, D, Answer</strong>. The answer is the letter A, B, C or D (ক, খ, গ, ঘ also work).
+      Type Bangla in Unicode, not Bijoy.{% if set_papers %} Every question must stand alone (no “see the question above”, no shared passage): each set prints the questions in a different order.{% endif %} <a href="{% url 'exams:paper_template' %}">Download the template</a>.</p>
+    <button class="btn primary">Check and save</button>
+  </form>{% endif %}
+</section>
+
+{% if paper %}
+<section class="panel">
+  <h2>Current paper: version {{ paper.version }}</h2>
+  <dl class="facts">
+    <dt>Questions</dt><dd>{{ paper.question_count }}</dd>
+    {% if set_papers %}<dt>Sets</dt><dd>{{ set_papers|length }}: <span lang="bn">{% for sp in set_papers %}{{ sp.letter }}{% if not forloop.last %}, {% endif %}{% endfor %}</span></dd>{% endif %}
+    <dt>Uploaded</dt><dd>{{ paper.created_at|date:"d/m/Y H:i" }} by {{ paper.uploaded_by.full_name|default:"—" }}</dd>
+    <dt>Fingerprint</dt><dd><code>{{ paper.fingerprint|slice:":16" }}…</code> <span class="hint">proves which file was uploaded</span></dd>
+  </dl>
+  <div class="toolbar">
+    {% if set_papers %}{% for sp in set_papers %}<a class="btn primary" href="{% url 'exams:paper_set_pdf' event.pk sp.number %}">Set <span lang="bn">{{ sp.letter }}</span> question paper (PDF)</a>
+    {% endfor %}{% else %}<a class="btn primary" href="{% url 'exams:paper_pdf' event.pk %}">Download the question paper (PDF)</a>{% endif %}
+    {% if event.has_ended %}<a class="btn" href="{% url 'exams:answer_key' event.pk %}">Answer key and question statistics</a>
+    {% else %}<span class="muted">The answer key opens when the exam ends.</span>{% endif %}
+  </div>
+  {% if set_papers %}<p class="hint">Every set has the same questions and the same options, in a different order; no question sits at the same number in two sets. The set is printed in a box at the top of the paper and at the foot of every page, with the paper's version. Print the same number of each set and hand them out so that neighbours get different sets. The student writes the set on the answer sheet and fills its bubble, and the invigilator writes it in the Set column of the attendance register.</p>
+  <p class="hint">The order of each set never changes: a corrected file keeps every question at the same number on every set. Still, print all sets from the same version.</p>{% endif %}
+  <p class="hint">The question paper has no answers in it. Every download is written to the audit log. Print it black and white; keep the file and the prints locked away until the exam.</p>
+</section>
+{% if papers|length > 1 %}
+<section class="panel">
+  <h2>Earlier versions</h2>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Version</th><th>Uploaded</th><th>By</th><th>Note</th><th>Fingerprint</th></tr></thead>
+    <tbody>{% for p in papers %}<tr>
+      <td>{{ p.version }}{% if forloop.first %} <span class="tag ok">in use</span>{% endif %}</td>
+      <td class="nowrap">{{ p.created_at|date:"d/m/Y H:i" }}</td><td>{{ p.uploaded_by.full_name|default:"—" }}</td>
+      <td>{{ p.note|default:"—" }}</td><td><code>{{ p.fingerprint|slice:":16" }}…</code></td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

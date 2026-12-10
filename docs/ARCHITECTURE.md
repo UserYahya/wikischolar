@@ -27,8 +27,8 @@ later consume the same JSON endpoints.
   `reference.services.merge_schools`, but moving students is delegated to
   `registration.services.reassign_school`, because registration owns `students`.
 * The dashboard has no models. Sidebar items go through `apps.core.registry.register_nav`
-  (the dashboard registers the Phase 1 items in its `AppConfig.ready()`); a future Exam
-  module can register its own item the same way without editing dashboard templates. An item's
+  (the dashboard registers the Phase 1 items in its `AppConfig.ready()`); the Exams module
+  registers its own two items the same way, without editing dashboard templates. An item's
   `group` puts it in a collapsible sidebar section (`nav_groups_for`); a new group appears by
   itself.
 * Every state change goes through a service that writes `audit_logs`; student field changes
@@ -167,3 +167,100 @@ styles only, for mail apps); the logo URL comes from `WS_PUBLIC_URL`.
 4. **Tracking**: the Messages list, the batch page (status incl. "not delivered", CSV) and the
    Students "Message history" filter (`notifications.student_ids_in_batch`) read the logs.
 
+## Exams module (`apps/exams`)
+
+Offline rounds marked from phone photos of a printed answer sheet. It is a module of this site, not
+a separate service: same sign-in, same audit log, same database. What it is for and how a round
+runs is in `PROJECT_GUIDE.md` (section 2, *Exams*); the committee's plan and the research behind
+the choices are in `EXAM_OMR_PLAN.md`.
+
+```
+ Super Admin ─▶ answer-sheet design ─▶ omr/spec.py (geometry) ─▶ omr/render.py (Typst) ─▶ sheet PDF
+             ─▶ questions .xlsx ─▶ xlsx.py (checks) ─▶ crypto.seal ─▶ exam_papers ─▶ question paper PDF
+ Examiner    ─▶ phone photo ─▶ scan_upload ─▶ services.process_photo
+                                   │  saves the photo under exam-scans/<exam>/
+                                   └─ run_reader: `python -I omr/read.py` (own process, JSON in and out)
+                                        ─▶ exam_scans (every photo) ─▶ exam_sheets (one per paper sheet)
+             ─▶ decisions (exam_decisions, append-only) ─▶ submit ─▶ exam_results ─▶ Excel / CSV
+```
+
+**Boundaries.** The module depends on `core` (accounts, permissions, audit, trigger helpers),
+`reference` (regions) and `registration`, the last only through `registration.services`
+(`students_by_wikischolar_id`, `students_by_ids`, and `student_ids_by_contact` for finding a student
+at the door by the guardian's whole phone number or email address). It copies a student's basic details onto
+`exam_candidates`, so a result list does not change when a registration is edited later. Messages
+to an exam's students (`views.message`) are not a second sending system: the page picks the students
+(`services.message_recipients`), fills in the exam's own words and calls
+`notifications.services.create_batch` and `dispatch_batch`; the batch keeps `{"exam": id, …}` as its
+filter, which the batch page shows and `notifications.services.batches_from("exam", id)` lists.
+Nothing depends on `exams`. Views are thin: every rule is in `apps/exams/services.py`.
+
+**One geometry, two users.** `omr/spec.py` holds every position on the sheet in millimetres. The PDF
+generator draws from `layout()` and the reader measures at the same coordinates, so they cannot
+drift apart. The layout a sheet was printed with is found from the version number printed on it as
+twelve black cells (start cell, 8 data bits, 3 check bits).
+
+**Sets** (`sets.py`, plain Python). An exam with 2–4 sets prints the same questions in a different
+order per set. `Paper.orders` holds four permutations (`orders[s][p]` = uploaded question at place
+p of set s), made once by `sets.make_orders` (no question at the same place in two sets) and copied
+to every later paper version, so a printed set never changes. The sheet's set bubbles sit left of
+the ID block on the line of ID row 8, with their own timing tick on the left edge; a sheet design
+without a set code has exactly the old layout. Marking goes through one place:
+`sets.to_master(sheet.answers, orders[sheet.set_index])`, then the key. A sheet is marked only when
+its set is known: `services.refresh_status` puts it in `needs_set` when the bubble is blank, double,
+unclear, outside the exam's sets, different between two photos, or when `sets.better_set` finds
+another set that gives far more right answers (`max(5, ceil(2.5 · sqrt(0.375 · answered)))` more:
+2.5 standard deviations of the difference two unrelated keys give by chance). Only a person's
+decision (`services.decide_set`, kept in `exam_decisions`) clears it; the software never changes a
+set. On a sheet with few right answers that last check cannot tell the sets apart, and a clear
+bubble stands: nothing else records which set a student had (attendance is taken at the door). `refresh_sheets` runs that check for every sheet when a paper is uploaded, the number of sets
+changes, and before results are computed, submitted or made final.
+
+**The reader** (`omr/read.py`) imports only numpy and OpenCV, never Django. Steps: find the four
+solid corner squares (a square seen at an angle counts when it is a convex four-sided shape),
+straighten the photo to 8 px/mm, check every timing tick beside the rows is where it should be
+(otherwise the photo is refused: cut off, folded, blurred, wrong sheet), read the version cells
+where the start cell really is (a bowed top edge moves them), then **follow the printed rings**:
+paper is never flat, so the bubbles sit up to about 1.7 mm from where the ticks put them. A ring
+kernel finds each printed bubble, a smooth surface is fitted through the clear ones (quadratic for
+the answers, a plane for the ID block, a median for the set bubbles) and every bubble is measured
+where that surface puts it. The same step tells which bubble size the sheet was printed with
+(`answer_ds`: 4.4 mm now, 5.0 mm before 10 December 2026), so older prints are measured as before.
+Then the darkness of every bubble is measured in the red channel (the bubble outlines are printed
+in a light ink that drops out there). Thresholds are set per sheet from that sheet's own empty and
+filled bubbles, and each bubble is compared with the **empty bubbles around it** (its row and two
+rows either side), so a shadow or a tinted band on the paper does not push an empty bubble over a
+sheet-wide line. A second measure counts pen-dark pixels inside the bubble, darker than this
+sheet's own print, to catch a tick, a cross or a dot without counting the printed ring and letter.
+Each question comes back as one option, blank, several, or **unsure**; an ID digit as a digit or
+unsure, and the set (when the sheet has a set code) as one set, blank, several or unsure. Unsure
+is never turned into an answer by the software.
+
+**The scan page** (`static/exams/scan.js`, `corners.js`). The page looks at the live camera about
+seven times a second on a 360-pixel-wide copy of the frame. `WSCorners.find` looks for the four
+corner squares (solid dark blobs of the right size, one per quadrant, right angles, A4 proportions,
+no larger solid mark left over), and the page takes the photo by itself when they are all in view,
+large enough and still for three looks. That finder only decides *when* to take the photo; the
+photo is the full-resolution one and every reading is made on the server, so a wrong find costs a
+refused photo, never a wrong result. After a photo the page waits until the sheet is taken away or
+another slides into place; a refused photo gets one automatic second try (none for a sheet of
+another version). The upload answer carries `reason` for a refusal.
+
+**Deciding without a page load.** The decision buttons of a sheet page post with
+`X-Requested-With: fetch` and get JSON back (`static/exams/sheet.js`); without JavaScript the same
+form posts and redirects as before.
+
+**Access.** `exams.manage` (Super Admin) sets up; `exams.work` (Examiner, Super Admin) works an exam.
+`services.get_event(user, pk)` is the only way a view gets an exam and answers 404 unless the user
+manages exams or is on `exam_staff` for it. `require_ended` guards the answer key, scanning and
+marking with the server's clock; `require_open` stops changes after submit.
+
+**Stored secrets and files.** Questions and the answer key are Fernet-encrypted in separate columns
+(`WS_EXAM_KEY`, or a key derived from `DJANGO_SECRET_KEY`); a wrong key raises, it never returns
+nothing. Photos live in `EXAMS["SCANS_DIR"]` (default `exam-scans/`), outside `static/`, named by
+exam and a random name, and are served only by `views.sheet_image` after the access check and a
+path check. Uploads are size-limited, decoded by OpenCV in the reader process, and stored as
+re-encoded JPEG.
+
+**What is deliberately not automated:** choosing between two marks, guessing an unclear ID digit,
+breaking a tie, and making results final.

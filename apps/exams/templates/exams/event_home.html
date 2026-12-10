@@ -1,0 +1,52 @@
+{% extends "exams/base.html" %}
+{% block title %}{{ event.name }}{% endblock %}
+{% block content %}
+{% include "exams/_head.html" %}
+{% if not reader_ok %}<p class="notice">The sheet reader is not installed on this server, so photos cannot be read yet.</p>{% endif %}
+
+<section class="panel figures small">
+  <div><p>Students on the list</p><p class="fig">{{ c.candidates }}</p></div>
+  <div><p>Marked present</p><p class="fig">{{ c.present }}</p>{% if c.unmarked and c.candidates %}<p>{{ c.unmarked }} not marked</p>{% endif %}</div>
+  <div><p>Sheets scanned</p><p class="fig">{{ c.sheets }}</p></div>
+  <div><p>Waiting for a person</p><p class="fig">{{ c.open_items }}</p></div>
+</section>
+
+{% if event.is_final %}
+<p class="notice">The results are final ({{ event.finalised_at|date:"d/m/Y H:i" }}). <a href="{% url 'exams:results' event.pk %}">See the results</a>.</p>
+{% elif event.status == "submitted" %}
+<p class="notice">Submitted by {{ event.submitted_by.full_name|default:"the lead examiner" }} on {{ event.submitted_at|date:"d/m/Y H:i" }}.
+  The results are provisional until a Super Admin makes them final. <a href="{% url 'exams:results' event.pk %}">See the results</a>.</p>
+{% elif not event.has_ended %}
+<p class="notice">Scanning and the answer key open when the exam ends: <strong>{{ event.ends_at|date:"l, j F Y, H:i" }}</strong> (Bangladesh time).</p>
+{% endif %}
+
+<section class="panel">
+  <h2>What to do, in order</h2>
+  <ol class="steps">
+    {% if can_manage %}
+    <li{% if event.design.is_locked %} class="done"{% endif %}>Answer sheet (OMR): check and print <a href="{% url 'exams:design' event.design.pk %}">{{ event.design.name }}</a>.
+      <span class="muted">{% if event.design.is_locked %}Locked for printing.{% else %}Still a draft: test it, then lock it before the bulk print.{% endif %}</span></li>
+    <li{% if paper %} class="done"{% endif %}><a href="{% url 'exams:paper' event.pk %}">Upload the questions</a> with their answers, then print the question paper{% if event.has_sets %} of each of the {{ event.set_count }} sets{% endif %}.
+      <span class="muted">{% if paper %}Version {{ paper.version }}, {{ paper.question_count }} questions.{% else %}Not uploaded yet.{% endif %}</span></li>
+    <li{% if c.candidates %} class="done"{% endif %}><a href="{% url 'exams:candidates' event.pk %}">Add the students</a> who are invited to this exam, and print the <a href="{% url 'exams:register_pdf' event.pk %}">attendance register</a>. <span class="muted">{{ c.candidates }} on the list.</span></li>
+    <li{% if staff %} class="done"{% endif %}><a href="{% url 'exams:staff' event.pk %}">Assign the examiners</a> and choose the lead. <span class="muted">{{ staff|length }} assigned.</span></li>
+    {% endif %}
+    <li{% if c.candidates and not c.unmarked %} class="done"{% endif %}><a href="{% url 'exams:attendance' event.pk %}">Mark attendance</a> in the room.</li>
+    <li{% if c.sheets %} class="done"{% endif %}>After the exam, count the paper sheets, then <a href="{% url 'exams:scan' event.pk %}">scan every sheet</a> with a phone.</li>
+    <li{% if c.sheets and not c.open_items %} class="done"{% endif %}><a href="{% url 'exams:sheets' event.pk %}">Decide the sheets</a> the reader was unsure about.{% if c.open_items %} <span class="tag">{{ c.open_items }} waiting</span>{% endif %}</li>
+    <li{% if not event.is_open %} class="done"{% endif %}>The lead examiner <a href="{% url 'exams:submit' event.pk %}">submits</a> the exam; the results then show and can be downloaded.</li>
+    {% if can_manage %}<li{% if event.is_final %} class="done"{% endif %}>A Super Admin checks the results and makes them final.</li>{% endif %}
+  </ol>
+</section>
+
+<section class="panel">
+  <h2>This exam</h2>
+  <dl class="facts">
+    <dt>Questions</dt><dd>{{ event.question_count }}</dd>
+    <dt>Sets</dt><dd>{% if event.has_sets %}{{ event.set_count }} sets of the question paper (the same questions in a different order). Each student fills the set of their paper on the answer sheet; a sheet whose set is not clear waits for a person.{% else %}One question paper, no sets.{% endif %}</dd>
+    <dt>Marking</dt><dd>+{{ event.marks_correct|floatformat:"-2" }} for a correct answer{% if event.marks_wrong %}, −{{ event.marks_wrong|floatformat:"-2" }} for a wrong one{% else %}, nothing taken away for a wrong one{% endif %}. Two marks on one question count as wrong.</dd>
+    <dt>Answer sheet</dt><dd>{{ event.design.name }} (version {{ event.design.form_code }}, {{ event.design.question_count }} questions{% if event.design.set_count > 1 %}, set code for {{ event.design.set_count }} sets{% endif %})</dd>
+    <dt>Examiners</dt><dd>{% for s in staff %}{{ s.admin.full_name }}{% if s.is_lead %} <span class="tag ok">lead</span>{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">None assigned yet.</span>{% endfor %}</dd>
+  </dl>
+</section>
+{% endblock %}

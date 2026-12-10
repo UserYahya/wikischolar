@@ -97,6 +97,7 @@ twice and shows nothing while you type; that password is your dashboard login.
 ```sh
 source /home/myacct/virtualenv/<application root>/3.12/bin/activate && cd /home/myacct/<application root>
 pip install -r requirements.txt
+pip install -r requirements-exams.txt  # only for the Exams module; if it fails here, skip it: the rest works
 python manage.py check_host            # must end with "This host can run WikiScholar."
 python manage.py migrate
 python manage.py createcachetable
@@ -228,3 +229,49 @@ private.
 | Forgot the dashboard password | `python manage.py changepassword you@example.org` |
 | OTP works but **bulk email fails** | open the batch (Messages → batch): the error column / red message shows the provider's reason. `535 Authentication failed` = wrong SMTP login or key; 0 recipients = nobody in the group opted in (untick "Only students who opted in" for essential messages); stuck on "Queued" = keep the batch page open or set up the `send_queued` cron job |
 | Emails stay "Sent", never "Delivered" | set up the Brevo webhook (section 8) and `NOTIFY_WEBHOOK_TOKEN`; Gmail/other SMTP give no delivery reports |
+
+## Exams module on cPanel
+
+The Exams pages need `requirements-exams.txt` (numpy, OpenCV, Typst), which some shared hosts
+cannot install or run within their memory limit. Without them the site works and the Exams pages
+say what is missing. If you do run exams here: set `WS_EXAM_KEY` and `WS_EXAM_SCANS_DIR` in `.env`
+(a folder **outside** `public_html`, for example `/home/myacct/exam-scans`), and include that
+folder in the backups. The upload package never contains `exam-scans/`.
+
+**Updating an existing install to the Exams version (December 2026):** back up the database, upload
+and extract the new package, then `pip install -r requirements.txt -r requirements-exams.txt`,
+add the four `WS_EXAM_*` lines to `.env` (see `docs/cpanel.env.example`), `migrate` (adds the nine
+`exam_*` tables and the Examiner role), `collectstatic --noinput`, Restart. Done this way on the
+test site on 9 December 2026: all three exam packages installed on Python 3.12, an answer sheet PDF
+took 0.2 s and one photo 0.7 s.
+
+**Updating to the version with sets (December 2026):** upload and extract the new package, then
+`python manage.py migrate` (`exams.0003` and `exams.0004`: new columns, and every question paper
+already uploaded gets its set orders), `collectstatic --noinput`, Restart. Existing exams keep one set and their
+answer sheets are unchanged. Done this way on the test site on 9 December 2026 (code copy and a
+`dumpdata` export first; on the server a 100-question sheet with a set code was made and a
+simulated photo of it read with its set).
+
+**Updating to the version with attendance at the door (December 2026):** the same three steps;
+`migrate` applies `exams.0005` (a *With guardian* mark on each student of an exam; the set typed in
+from the register is dropped). Answer sheets already printed are still read: only the boxes for
+handwriting changed on the sheet. Done this way on the test site on 9 December 2026 (code copy and
+a `dumpdata` export first; then on the server a 100-question sheet with the boxes was made and a
+simulated photo of it read, and attendance, the guardian mark, the phone and email search and the
+register were tried on a throw-away exam inside a transaction that was rolled back).
+
+**Updating to the version with the new reader and the automatic photo (10 December 2026):** the
+same three steps; `migrate` applies `exams.0006` (the old standard instruction lines stored in a
+design are reworded; nothing else changes in the database), and `collectstatic` picks up the new
+`exams/corners.js` and `exams/sheet.js`. No new packages. Sheets read before keep their stored
+readings: the new reader is used for photos taken from now on. Done this way on the test site on
+10 December 2026 (code copy and a `dumpdata` export first; then on the server a 100-question sheet
+was made, a simulated photo of a patchy print on bulged paper was read with every row right, and
+the four stored photos of the test exam were read again without saving anything: the rows left for
+a person at their first reading were 1, 12, 1 and 10, with the new reader 0, 1, 1 and 2).
+
+**Thread limit.** A shared host shows every CPU core of the machine (40 on the test server) but
+lets an account start only a few threads. Typst, numpy and OpenCV each start one thread per core by
+default and then fail ("Resource temporarily unavailable", "Can't spawn new thread"). The module
+therefore limits them itself: Typst to 2 threads (`RAYON_NUM_THREADS`, only if not already set),
+the photo reader to 1. Nothing needs to be set in `.env`.

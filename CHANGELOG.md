@@ -6,6 +6,130 @@ affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md
 ## 2026-12-06
 
 ### Added
+- **Exams module (offline rounds marked from phone photos).** Dashboard → *Exams*, built as the
+  `apps/exams` module of this site (no subdomain). Plan and research: `docs/EXAM_OMR_PLAN.md`; what is
+  built: `PROJECT_GUIDE.md` section 2.
+  - **Roles:** the exam admin is the existing Super Admin (`exams.manage`); a new role **Examiner**
+    (`exams.work`) sees only the Exams menu and only the exams it is assigned to (404 otherwise). One
+    examiner per exam is the lead and submits.
+  - **Answer sheet:** one customisable design in the site's look (title, 5–100 questions, ক খ গ ঘ or
+    A B C D, rose / marigold / grey drop-out ink), live preview, print-ready A4 PDF, `WS-2027-`
+    printed with the six ID digits as bubbles, handwritten name / school / class / roll / SID. *Test a
+    photo* and *Lock* before the bulk print; each version carries its number on the sheet.
+  - **Question paper:** upload an `.xlsx` (Question, A, B, C, D, Answer; template offered), checked
+    and turned into a black-and-white PDF with no answers. Questions and key are stored encrypted,
+    versioned, never deleted.
+  - **Time lock:** the answer key is shown to nobody and no sheet can be scanned until the exam's end
+    time by the server's clock.
+  - **Scanning:** in-page camera on a phone (or the phone's camera app), one photo per sheet, read on
+    the server in about a second. Sure marks are accepted; faint, erased or double marks and unclear
+    ID digits are left for a person; bad photos are refused; the same sheet twice is not counted twice.
+  - **Deciding and results:** examiners decide only what the reader flagged and choose the student
+    when the ID is unclear (from this exam's list only); a Super Admin can correct anything with a
+    reason. The lead submits with a hand count of sheets; results (rank with shared ties, marks, the
+    students' details from registration) download as Excel or CSV; a Super Admin makes them final or
+    reopens the exam.
+  - **Messages to an exam's students** (added 9 Dec): a *Messages* tab on each exam sends one email
+    or SMS to everyone on the list, those present / absent / not marked, everyone with a result, or
+    the top N by rank. It goes out as a normal named batch of the Messages module (same providers,
+    chunked sending, delivery status, resend failed, recipients CSV), with `{exam}`, `{venue}`,
+    `{date}`, `{time}` filled in beside `{name}` and `{wikischolar_id}`. Super Admin only. 4 tests.
+  - **Setup order** (9 Dec): answer sheet (OMR) → exam and questions → students → examiners. *New exam
+    with this sheet* on an answer-sheet page; a new exam opens on its Question paper tab; tabs and the
+    overview's step list follow the same order.
+  - **Exams of up to 100 questions, straight from the exam form** (9 Dec): the form asks for the
+    number of questions (5–100) and the answer sheet can stay at *Make a fitting answer sheet for
+    me*; the exam then gets a sheet for exactly that many questions (reused if one exists, otherwise
+    made in the look of the default sheet). Before, a new exam offered only the 60-question sheet.
+  - **Sets** (9 Dec): the exam form has *Number of sets* (1–4). With 2–4 sets the Question paper tab
+    gives one PDF per set (ক খ গ ঘ or A B C D): the same questions and options, the questions in a
+    different order, the set in a box at the top and at the foot of every page. The orders are made
+    once and never change when a corrected file is uploaded. The answer sheet gets a **set code**
+    box (write the set, fill its bubble) left of the ID bubbles; sheets without sets are unchanged.
+  - **No wrong result because of sets** (9 Dec): each sheet is marked with the key of its own set
+    and only once the set is known. An empty, double or unclear set bubble, a set the exam does not
+    have, and two photos that disagree wait under *Choose the set* for a person; a clear bubble is
+    also checked against the answers, and a sheet that fits another set far better waits too (never
+    changed by the software). Submitting and making results final check all sheets again and refuse
+    while one waits. Results show each student's set; the answer-key page lists the key of each set.
+    Migration `exams.0003` (existing papers get their orders). 19 tests.
+  - **Boxes to write in on the answer sheet** (9 Dec): name, school, class, roll / SID, date and the
+    two signatures were a label over a loose line, and the next label sat right under that line, so
+    it was not clear where to write. Each is now a closed box with its label inside. Nothing the
+    reader measures has moved: sheets already printed are read as before.
+  - **Attendance at the door of the hall** (9 Dec): the Attendance page is used as students come in,
+    the register PDF for signatures in the room. The page has *With guardian* beside Present / Absent
+    (only for a student who is present), shows **who marked each student and when** (every change is
+    also in the Audit log; a second Present for the same student does not overwrite the first), has a
+    small count on top (present of total, with a guardian, absent, not marked yet), keeps several
+    people's phones in step every 20 seconds, and stacks into one block per student on a phone. A
+    student who forgot the ID is found by the guardian's **phone number or email address**: the
+    whole number or address must be typed, and the page never shows either. **The set code is gone
+    from both the Attendance page and the register** (at the door nobody has a paper yet), and with
+    it the check of a sheet's set bubble against a set typed in from the register, added earlier the
+    same day: a clear set bubble is now checked against the answers only. Migrations `exams.0004`
+    and `exams.0005` (`guardian_present`; a guardian only with a present student). 5 tests.
+  - **Shared hosting** (9 Dec): PDFs failed on the cPanel test site because Typst started one thread
+    per CPU core (40) and the host refused. Typst now uses 2 threads and the photo reader 1; a
+    crash inside Typst shows as a normal error instead of taking the page down.
+  - **Blank and cleanly filled bubbles no longer go to a person** (10 Dec). The first four real
+    photos of a test print left 24 rows for a person at their first reading (43, with the ID or the
+    set unreadable on three, when the stored images are read again with that reader); almost none
+    needed anybody. Measured on those photos, the causes were: paper that is not flat puts a
+    bubble up to 1.7 mm from where the edge marks say; a tinted band or a shadow lifts an empty bubble
+    over a sheet-wide threshold; the "pen stroke" measure counted the printed ring and letter; a bowed
+    top edge moved the version cells; a corner square seen at an angle was not taken for a square.
+    The reader now follows the printed rings (and measures each bubble where it really is), compares
+    a bubble with the empty bubbles around it, counts only pen-dark strokes inside the bubble, finds
+    the version cells from the start cell, and accepts a leaning four-sided corner square. On the
+    same four photos 4 rows are left for a person, all really doubtful (crossed-out and half-filled
+    bubbles), and every ID and set is read. The rule is unchanged: **the reader never guesses**; what
+    it is not sure of still waits for a person. The simulator (`tests/omr_sim.py`) can now make such
+    prints (patchy heavy ink, bulged paper, a bowed top edge); the reader before this change fails
+    the new tests. 4 tests.
+  - **A decision button no longer reloads the page** (10 Dec). On a sheet's page ক / খ / গ / ঘ / Blank
+    / Several saved the choice and loaded the whole page again, jumping back to the top each time.
+    The choice is now saved in the background (`static/exams/sheet.js`): the row folds away showing
+    the choice, the count, the answers table, the status and the history update, the next row gets
+    the focus, and after the last one the page goes on to the next waiting sheet. Without JavaScript
+    the buttons work as before. 1 test.
+  - **Scanning: the photo is taken by itself** (10 Dec). The Scan page looks at the live camera,
+    turns its four corner marks green as it finds the sheet's black corner squares, says on the
+    picture what is missing (*Show the whole sheet*, *Move closer*, *Hold the phone flat*, *Hold
+    still…*) and takes the photo with a click when all four are in view and the phone is still;
+    then *Done. Put the next sheet under the camera*, and it waits for the next sheet. *Take photo*
+    still works; *Automatic: on / off* is remembered on the phone; a refused automatic photo is tried
+    once more by itself. The live view now shows the camera's whole frame. New
+    `static/exams/corners.js` only decides when to take the photo: every reading is still made on
+    the server from the full photo. The upload answer has a `reason` for a refusal. Tried with a
+    simulated camera in a browser, **not yet on a phone**.
+  - **Answer sheet: easier to read and quicker to fill** (10 Dec). Labels, instructions, notes and
+    footer are **black** and slightly larger (the light ink stays for boxes, bubbles and their
+    letters); the logo is one **solid black** (`omr/logo-black.png`), so the blue and green parts no
+    longer print grey; the instructions speak **impersonally** ("কালো কালির বলপয়েন্ট কলম দিয়ে বৃত্ত
+    সম্পূর্ণ ভরাট করতে হবে।", "শিট ভাঁজ করা যাবে না…"); the field **এসআইডি is now স্টুডেন্ট আইডি**
+    ("রোল / স্টুডেন্ট আইডি"); answer bubbles are **4.4 mm** instead of 5.0 mm at the same centres, about
+    a fifth less to ink. The reader finds which size a sheet was printed with, so **sheets printed
+    before still read** exactly as before. Migration `exams.0006` rewords the old standard lines in
+    stored designs and leaves a line somebody wrote themselves alone. A locked design keeps its
+    version number and its layout: its PDF now prints the new wording and the smaller bubbles, and
+    sheets already printed from it stay valid. Decided the same day: the sheets are printed **in
+    colour**. 3 tests.
+  - **Students on an exam** are added by WikiScholar ID; their details are copied from registration.
+    Attendance page and attendance register PDF (see *Attendance at the door of the hall* above).
+  - **Safeguards:** database triggers forbid deleting exams, papers, scans and sheets; decisions are
+    append-only; photos are kept in a private `exam-scans/` folder and shown only to people on that
+    exam; each photo is read in a separate short-lived process; every sensitive action is in the
+    Audit log (`exam.*`).
+  - **Setup:** `requirements-exams.txt` (numpy, opencv-python-headless, typst), installed by the
+    Docker image; settings `WS_EXAM_KEY`, `WS_EXAM_SCANS_DIR`, `WS_EXAM_READER_SUBPROCESS`,
+    `WS_EXAM_MAX_PHOTO_MB`; `docker-compose.prod.yml` keeps the photos in the `examscans` volume;
+    migrations `core.0004`, `exams.0001` to `exams.0006`. Without the extra packages the rest of the
+    site is unchanged and the Exams pages say what is missing.
+  - **Tested** with 64 new tests and simulated phone photos (320 photos, a tenth of the marks made
+    deliberately bad: no wrong answer or ID accepted silently; doubtful ones flagged), and since
+    10 Dec on four real photos of a test print. **A proper trial with real printed sheets, pens and
+    phones is still to do** before the first round.
 - **Email domain rules, managed from the dashboard.** New misspelt domains keep turning up in hard bounces
   (today `gemail.com`), and each one used to need a code change and a deploy. Messaging → *Email domain
   rules* now lists them: Block (must fix) or Warn ("Did you mean …?"), with `*` for any letters
@@ -15,6 +139,8 @@ affects (see "Keeping the docs current" in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md
   `gemail.com`. A rule that would catch a real domain like gmail.com is refused. 6 new tests.
 
 ### Changed
+- **The Overview sends a person without statistics access to their first menu item** instead of
+  answering 403 (an Examiner lands on Exams after signing in). Other roles see no difference.
 - **A bounced code email is now impossible to miss, and a full inbox waits before a new code.** On 5–6 Dec
   18 addresses bounced "inbox full" again and again (one 7 times): 16 had seen the message and simply
   pressed send again. Now a bounce opens a big "Error / ত্রুটি" popup (red bar, icon, large text, English

@@ -1,0 +1,37 @@
+{% extends "exams/base.html" %}
+{% block title %}Sheets · {{ event.name }}{% endblock %}
+{% block content %}
+{% include "exams/_head.html" %}
+<div class="toolbar">
+  <a class="link" href="?show=attention" {% if show == "attention" %}aria-current="true"{% endif %}>Waiting for a person ({{ c.open_items }})</a>
+  <a class="link" href="?show=ready" {% if show == "ready" %}aria-current="true"{% endif %}>Ready ({{ c.ok }})</a>
+  <a class="link" href="?show=aside" {% if show == "aside" %}aria-current="true"{% endif %}>Set aside ({{ c.void }})</a>
+  <a class="link" href="?show=all" {% if show == "all" %}aria-current="true"{% endif %}>All</a>
+  {% if c.open_items and event.has_ended %}<a class="btn primary small" href="{% url 'exams:next_sheet' event.pk %}">Start deciding</a>{% endif %}
+</div>
+{% if rows %}
+<div class="scroll"><table class="data">
+  <thead><tr><th>Sheet</th><th>Student</th><th>ID read</th>{% if event.has_sets %}<th>Set</th>{% endif %}<th>Status</th><th>Scanned</th></tr></thead>
+  <tbody>{% for s in rows %}<tr{% if s.status == "void" %} class="muted"{% endif %}>
+    <td><a href="{% url 'exams:sheet' event.pk s.pk %}"><strong>#{{ s.pk }}</strong></a></td>
+    <td>{% if s.candidate %}<span class="wsid">{{ s.candidate.wikischolar_id }}</span> {{ s.candidate.name }}{% if s.id_manual %} <span class="tag">chosen by a person</span>{% endif %}{% else %}<span class="muted">Not chosen yet</span>{% endif %}</td>
+    <td><code>{{ s.id_read }}</code></td>
+    {% if event.has_sets %}<td>{% if s.set_name %}<b lang="bn">{{ s.set_name }}</b>{% if s.set_manual %} <span class="tag">chosen by a person</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}
+    <td>{% if s.status == "ok" %}<span class="status delivered">Ready</span>{% if s.second_scan_ok %} <small class="muted">scanned twice, same</small>{% endif %}
+      {% elif s.status == "needs_id" %}<span class="status queued">Choose the student</span>
+      {% elif s.status == "needs_set" %}<span class="status queued">Choose the set</span> <small>{{ s.set_why }}</small>
+      {% elif s.status == "needs_review" %}<span class="status queued">{{ s.doubts|length }} mark(s) to decide</span>
+      {% else %}<span class="status">Set aside</span> <small>{{ s.void_reason }}</small>{% endif %}</td>
+    <td class="nowrap"><small>{{ s.created_at|date:"H:i" }} · {{ s.created_by.full_name|default:"—" }}</small></td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<p class="empty">{% if show == "attention" %}Nothing is waiting for a person.{% else %}No sheets here.{% endif %}</p>{% endif %}
+
+{% if missing %}
+<section class="panel">
+  <h2>No sheet yet <span class="count">{{ missing|length }}</span></h2>
+  <p class="hint">Students on the list who are not marked absent and have no scanned sheet. Scan their sheet, or mark them absent on Attendance.</p>
+  <ul class="plain cols">{% for m in missing %}<li><span class="wsid">{{ m.wikischolar_id }}</span> {{ m.name }}{% if m.is_present %} <span class="tag">present</span>{% endif %}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% endblock %}

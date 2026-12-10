@@ -79,6 +79,7 @@ class Role(models.TextChoices):
     ADMIN = "admin", "Admin"
     VIEWER = "viewer", "Read-only Viewer"
     ORGANISER = "organiser", "Organiser (statistics only)"
+    EXAMINER = "examiner", "Examiner (assigned exams only)"
 
 
 class AdminManager(BaseUserManager):

@@ -1,0 +1,31 @@
+{% extends "exams/base.html" %}
+{% block title %}Examiners · {{ event.name }}{% endblock %}
+{% block content %}
+{% include "exams/_head.html" %}
+<p class="lede">An examiner sees only the exams they are assigned to. They mark attendance, scan the sheets and decide doubtful marks; the lead examiner submits the exam.
+  Create examiner accounts on <a href="{% url 'dashboard:admins' %}">Admins</a> with the role “Examiner (assigned exams only)”.</p>
+<section class="panel">
+  <h2>Assign a person</h2>
+  {% if form.fields.admin.queryset %}
+  <form method="post" class="toolbar">{% csrf_token %}<input type="hidden" name="op" value="add">
+    <label for="{{ form.admin.id_for_label }}" class="visually-hidden">Person</label>{{ form.admin }}
+    <label>{{ form.is_lead }} Lead examiner</label>
+    <button class="btn primary">Assign</button>{{ form.admin.errors }}
+  </form>
+  {% else %}<p class="empty">Everyone who can be an examiner is already assigned, or no examiner account exists yet.</p>{% endif %}
+</section>
+{% if rows %}
+<div class="scroll"><table class="data">
+  <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>On this exam</th><th></th></tr></thead>
+  <tbody>{% for s in rows %}<tr>
+    <td>{{ s.admin.full_name }}</td><td>{{ s.admin.email }}</td><td>{{ s.admin.get_role_display }}</td>
+    <td>{% if s.is_lead %}<span class="tag ok">Lead examiner</span>{% else %}Examiner{% endif %}</td>
+    <td class="nowrap">
+      <form method="post" class="inline">{% csrf_token %}<input type="hidden" name="op" value="lead"><input type="hidden" name="staff" value="{{ s.pk }}">
+        <button class="btn small">{% if s.is_lead %}Not lead{% else %}Make lead{% endif %}</button></form>
+      <form method="post" class="inline">{% csrf_token %}<input type="hidden" name="op" value="remove"><input type="hidden" name="staff" value="{{ s.pk }}">
+        <button class="btn small">Remove</button></form></td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<p class="empty">No examiner assigned yet.</p>{% endif %}
+{% endblock %}

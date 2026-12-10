@@ -187,6 +187,8 @@ def describe(snap):
         label = batch.label if batch else snap["msg_batch"]
         mode = MSG_BATCH_MODES.get(snap.get("msg_batch_mode") or "sent", "Received")
         out.append(("Message history", f"{mode}: {label}"))
+    if snap.get("exam_name"):  # sent from an exam's Messages tab (apps/exams)
+        out.append(("Exam", f"{snap['exam_name']}: {snap.get('exam_group') or 'everyone on the list'}"))
     if snap.get("batch") and snap.get("batch_size"):
         out.append(("Batch", f"#{snap['batch']} ({snap['batch_size']} per batch, sorted by {snap.get('sort') or 'newest'})"))
     return out

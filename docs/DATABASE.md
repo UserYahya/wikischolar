@@ -3,6 +3,8 @@
 PostgreSQL 13+ (16 recommended) with the `pg_trgm` extension. The complete DDL (tables, constraints, indexes,
 trigger functions) is in [`schema.sql`](schema.sql), generated with
 `pg_dump --schema-only` from the migrated database. Migrations remain the source of truth.
+`schema.sql` was last generated before the Exams module (6 December 2026): the nine `exam_*` tables
+are described below and defined in `apps/exams/migrations/`; run the dump again after deploying them.
 
 ## Entity-relationship diagram
 
@@ -226,6 +228,26 @@ year is `WS_ID_YEAR`, default 2027). Django's own tables (`django_session`,
 table created by `manage.py createcachetable` when `DJANGO_CACHE=db` (rate limits on hosts without
 Redis; its rows are disposable).
 
+The exam tables are not in the diagram above; they hang off one table:
+
+```mermaid
+erDiagram
+    exam_sheet_designs ||--o{ exam_events : "printed on"
+    regions |o--o{ exam_events : "round of (null = national)"
+    exam_events ||--o{ exam_staff : "examiners"
+    admins ||--o{ exam_staff : "assigned"
+    exam_events ||--o{ exam_candidates : "list"
+    students ||--o{ exam_candidates : "copied from"
+    exam_events ||--o{ exam_papers : "versions"
+    exam_events ||--o{ exam_scans : "photos"
+    exam_events ||--o{ exam_sheets : "paper sheets"
+    exam_candidates |o--o{ exam_sheets : "belongs to"
+    exam_sheets ||--o{ exam_scans : "photos of"
+    exam_sheets ||--o{ exam_decisions : "human decisions"
+    exam_events ||--o{ exam_results : "marks"
+    exam_candidates ||--o| exam_results : "one each"
+```
+
 ## Tables by module
 
 | Module | Table | Notes |
@@ -247,6 +269,15 @@ Redis; its rows are disposable).
 | | `email_templates` | Super Admin wording of system emails, one row per registered key. "Reset to default" sets `is_customized=false` (no delete); changes are audited with before/after text. |
 | | `email_settings`, `sms_settings` | One row each (pk 1), plus the optional backup email service (`email_settings` pk 2, used when the main service fails to send): provider credentials entered by a Super Admin. Secrets are Fernet-encrypted and never audited; `is_active` decides whether they override the env settings. |
 | | `email_suppressions` | Addresses that hard-bounced (from the Postmark or Brevo webhook). Every later email to one is not sent (log: failed, "hard-bounced"), and the registration form refuses it. Admins remove a row with *Allow again* on Messaging → Bounced emails (audited). |
+| Exams | `exam_sheet_designs` | Answer-sheet versions: title, number of questions, letters, ink, instructions; `set_count` (1 = no set code on the sheet, 2–4 = that many set bubbles); `form_code` (unique, 1–255) is the number printed on the sheet; `locked_at` set = no more changes. |
+| | `exam_events` | One exam: name, region (null = national), venue, `starts_at`, `ends_at`, the sheet design, question count, `set_count` (1 = one paper, 2–4 = that many sets), marks for correct / wrong, `status` open → submitted → final, sheets counted by hand, who submitted and finalised. Archived with `is_archived`, never deleted. |
+| | `exam_staff` | Which admin may work which exam; `is_lead` marks the one who submits. Unique `(event, admin)`. |
+| | `exam_candidates` | A student on an exam's list, with a **copy** of the basic details taken from registration (name, class, section, roll, SID, school, district, region), `is_present` (marked at the door of the hall; null = not marked), `guardian_present` (a guardian came with the student), `marked_by` and `marked_at` (who marked the attendance as it now stands, and when; every change is also an `exam.attendance.*` row in `audit_logs`). `id_number` is the six digits of the WikiScholar ID, unique within the exam. |
+| | `exam_papers` | One row per uploaded question file: `version`, `questions_enc` and `key_enc` (Fernet-encrypted, separate columns), `fingerprint` (SHA-256 of the content), who and when; `orders` (JSON: four lists, one per possible set; `orders[s][p]` is the uploaded question printed at place p of set s; made at the first upload and copied to every later version). Never changed or deleted; the newest version is the current one. |
+| | `exam_scans` | Every photo received: who, when, SHA-256, where the file is, what the reader returned (JSON) and the outcome (accepted, repeat, conflict, rejected, discarded). |
+| | `exam_sheets` | One paper answer sheet: the candidate (null until known), the ID as read and as chosen, `answers` (JSON, numbered as on the sheet: 0–3, -1 blank, -2 several, null undecided), `doubts` (questions the reader flagged), the set: `set_read` (what the reader saw: 0–3, B blank, M several, F unclear), `set_index` (the set the sheet is marked with, null until known), `set_manual` (a person chose it), `set_issue` (why it waits: blank, several, unclear, unused, misfit); `status` ok / needs_id / needs_set / needs_review / void. |
+| | `exam_decisions` | Every human decision on a sheet (an answer, the student, the set, set aside, restored): old and new value, who, when, reason. Append-only. |
+| | `exam_results` | Marks per candidate, written at submit and replaced when a reopened exam is submitted again: correct, wrong, blank, several, score, rank, tie flag, notes, paper version, `set_index` (the set the sheet was marked with; null without sets). |
 | | `email_domain_rules` | Misspelt email domains the registration form blocks or warns about (pattern, `*` wildcard, action, correct domain, times caught), managed on Messaging → Email domain rules (audited). Seeded from the lists that used to be in code. |
 
 ## Integrity enforced by the database
@@ -255,13 +286,15 @@ These hold even if application code has a bug or someone uses `psql` directly.
 
 **No hard deletes.** A `BEFORE DELETE` trigger calling `ws_forbid_delete()` rejects deletes on
 `students`, `schools`, `school_aliases`, `regions`, `districts`, `thanas`, `admins`, `saved_searches`,
-`email_verifications`, `email_batches`, `sms_batches` and `notification_logs`. Records are
+`email_verifications`, `email_batches`, `sms_batches`, `notification_logs`, and the exam tables
+`exam_events`, `exam_papers`, `exam_scans` and `exam_sheets` (an exam is archived, a sheet is set
+aside, a paper gets a new version). Records are
 archived with `is_deleted / deleted_at / deleted_by`. In Django, `.delete()` on these models
 raises; `soft_delete()` and `restore()` are used instead, and the default manager hides
 archived rows (`all_objects` shows them).
 
-**Append-only history.** `ws_append_only()` rejects `UPDATE` and `DELETE` on `audit_logs` and
-`edit_history`.
+**Append-only history.** `ws_append_only()` rejects `UPDATE` and `DELETE` on `audit_logs`,
+`edit_history` and `exam_decisions`.
 
 **Checks and keys.**
 * `student_phone_bd_format` — `phone ~ '^01[3-9][0-9]{8}$'` (stored normalised, 11 digits).
@@ -284,6 +317,15 @@ archived rows (`all_objects` shows them).
 * `thana_district_name_uniq` — a thana name is unique within its district; cantonments and "Other
   thana" are `thanas` rows too (told apart by `group`), so they share this rule and the composite key
   above.
+* Exams: `exam_event_ends_after_start` (an exam ends after it starts); `exam_event_set_count` and
+  `exam_design_set_count` (1 to 4 sets); `exam_candidate_guardian_with_student` (a guardian is noted
+  only for a student marked present); `exam_candidate_once` and
+  `exam_candidate_number_once` (a student, and a six-digit ID number, once per exam);
+  `exam_sheet_one_per_candidate` (partial unique index: at most one sheet that is not set aside per
+  candidate, so a second paper for the same student cannot be counted by a bug or a race);
+  `exam_paper_version_once`, `exam_staff_once`, `exam_result_once`; `exam_sheet_designs.form_code`
+  unique. Candidates point to students, and sheets, scans and results to their exam, with
+  `ON DELETE PROTECT`.
 * Unique: `students.wikischolar_id`, `admins.email`, `regions.code`, `districts.code`,
   batch codes, `(scope, year)` in `id_sequences`.
 * Foreign keys to students, schools and places use `ON DELETE PROTECT` semantics.

@@ -93,7 +93,7 @@ and use `ssh wikischolar` (and `scp file wikischolar:/path`).
     ```
     For `WS_CREDENTIALS_KEY`, generate it inside the container after step 13 (`dc run --rm web python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`), put it in `.env`, then run `dc up -d`. Or leave it empty and the key is derived from `DJANGO_SECRET_KEY`.
 
-    > **Save `.env` in a password manager now.** `DJANGO_SECRET_KEY` / `WS_CREDENTIALS_KEY` decrypt the email/SMS passwords stored in the database. A database backup restored without them loses those passwords.
+    > **Save `.env` in a password manager now.** `DJANGO_SECRET_KEY` / `WS_CREDENTIALS_KEY` decrypt the email/SMS passwords stored in the database. A database backup restored without them loses those passwords. The same goes for `WS_EXAM_KEY` (Exams module): set it before the first question paper is uploaded and never change it, or stored papers and answer keys cannot be opened.
 
 ## D. Launch
 
@@ -164,3 +164,14 @@ and use `ssh wikischolar` (and `scp file wikischolar:/path`).
 - [ ] Page source references hashed static files (`public.<hash>.css`).
 - [ ] A backup file is in S3, the healthchecks.io check is green, and the restore test worked.
 - [ ] `.env` is saved in a password manager.
+
+## Exams module: photos of answer sheets
+
+The image installs `requirements-exams.txt`, and `docker-compose.prod.yml` mounts the named volume
+`examscans` at `/app/exam-scans` in the `web` container, so photos survive rebuilds. They are
+**not** in the nightly database dump. To copy them off the VM (they are children's exam sheets:
+keep the copy as private as the database backup):
+
+    dc run --rm --no-deps -v /opt/backup/files:/out web tar czf /out/exam-scans-$(date +%F).tgz -C /app exam-scans
+
+Results can always be rebuilt from the database alone; the photos are the evidence behind them.

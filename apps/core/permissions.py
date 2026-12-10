@@ -15,9 +15,14 @@ ADMIN = VIEWER | {
     "reference.edit", "schools.edit", "schools.merge",
     "messages.send", "audit.view",
 }
-SUPER_ADMIN = ADMIN | {"admins.manage", "settings.manage"}
+# Examiner: works only on the exams they are assigned to (attendance, scanning answer sheets, results).
+# Nothing else in the dashboard: no statistics, student lists, schools or messages.
+EXAMINER = {"exams.work"}
+# Exams are set up by Super Admins only ("exams.manage"); Admins and Viewers get no exam access.
+SUPER_ADMIN = ADMIN | {"admins.manage", "settings.manage", "exams.manage", "exams.work"}
 
-ROLE_PERMISSIONS = {"organiser": ORGANISER, "viewer": VIEWER, "admin": ADMIN, "super_admin": SUPER_ADMIN}
+ROLE_PERMISSIONS = {"organiser": ORGANISER, "viewer": VIEWER, "admin": ADMIN, "super_admin": SUPER_ADMIN,
+                    "examiner": EXAMINER}
 
 
 def role_has(role, code):

@@ -8,3 +8,6 @@ deploy/certs/
 *.dump
 .env.*
 !deploy/.env.production.example
+exam-scans/
+.pgsql/
+.pgdata/

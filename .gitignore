@@ -12,3 +12,5 @@ dist/
 *.zip
 *.log
 .claude/
+# Exams module: photos of answer sheets (personal data)
+exam-scans/

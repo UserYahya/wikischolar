@@ -1,0 +1,142 @@
+{% extends "exams/base.html" %}
+{% load static %}
+{% block title %}Sheet #{{ sheet.pk }} · {{ event.name }}{% endblock %}
+{% block content %}
+{% include "exams/_head.html" %}
+{% url 'exams:sheet_image' event.pk sheet.pk as img %}
+<header class="page-head">
+  <div><p class="crumb"><a href="{% url 'exams:sheets' event.pk %}">Sheets</a></p>
+    <h2>Sheet #{{ sheet.pk }}
+      {% if sheet.status == "ok" %}<span class="status delivered" id="sheet-status">Ready</span>
+      {% elif sheet.status == "void" %}<span class="status" id="sheet-status">Set aside</span>
+      {% else %}<span class="status queued" id="sheet-status">{{ sheet.get_status_display }}</span>{% endif %}</h2></div>
+  {% if c.open_items %}<a class="btn" href="{% url 'exams:next_sheet' event.pk %}?after={{ sheet.pk }}">Next waiting sheet</a>{% endif %}
+</header>
+{% if sheet.status == "void" %}<p class="notice">Set aside: {{ sheet.void_reason }}</p>{% endif %}
+
+<section class="panel">
+  <h2>Whose sheet is this?</h2>
+  {% if sheet.candidate %}
+  <p class="who-line"><span class="wsid">{{ sheet.candidate.wikischolar_id }}</span> <strong>{{ sheet.candidate.name }}</strong>
+    · Class {{ sheet.candidate.current_class }} · {{ sheet.candidate.school_name }}
+    {% if sheet.id_manual %}<span class="tag">chosen by a person</span>{% endif %}</p>
+  {% else %}
+  <p class="who-line"><strong>No student yet.</strong> The ID bubbles were read as <code>{{ sheet.id_read }}</code>{% if "?" in sheet.id_read %} (? = not clear){% endif %}.
+    Read the name and the ID written on the sheet, then choose the student.</p>
+  {% endif %}
+  {% for o in other %}<p class="hint">Sheet <a href="{% url 'exams:sheet' event.pk o.pk %}">#{{ o.pk }}</a> has the same ID bubbles{% if o.candidate %} ({{ o.candidate.wikischolar_id }} {{ o.candidate.name }}){% endif %}{% if o.status == "void" %}, set aside{% endif %}.</p>{% endfor %}
+  <div class="crops">
+    <div class="crop" style="background-image:url({{ img }});{{ name_crop.style }}" role="img" aria-label="The handwritten name block of the sheet"></div>
+    <div class="crop" style="background-image:url({{ img }});{{ id_crop.style }}" role="img" aria-label="The ID block of the sheet"></div>
+  </div>
+  {% if editable and sheet.status != "void" %}
+  <form method="post" class="toolbar">{% csrf_token %}<input type="hidden" name="op" value="student"><input type="hidden" name="then" value="next">
+    <label for="wsid">{% if sheet.candidate %}Wrong student? Choose another{% else %}Student{% endif %}</label>
+    <input id="wsid" name="wsid" list="cands" placeholder="Type the ID digits or the name" autocomplete="off" required size="34">
+    <datalist id="cands">{% for cnd in candidates %}<option value="{{ cnd.wikischolar_id }} · {{ cnd.name }}">{% endfor %}</datalist>
+    <button class="btn primary">Use this student</button>
+  </form>
+  {% endif %}
+</section>
+
+{% if sets %}
+<section class="panel">
+  <h2>Which set is this sheet?</h2>
+  {% if sets.issue %}
+  <p class="who-line"><strong>{{ sets.why }}</strong> The set bubbles were read as: <span lang="bn">{{ sets.read }}</span>.</p>
+  {% else %}
+  <p class="who-line">Set <strong lang="bn">{{ sets.name }}</strong>
+    {% if sheet.set_manual %}<span class="tag">chosen by a person</span>{% else %}<span class="muted">read from the set bubble</span>{% endif %}</p>
+  {% endif %}
+  {% if sets.crop %}<div class="crops"><div class="crop" style="background-image:url({{ img }});{{ sets.crop.style }}" role="img" aria-label="The set code box of the sheet"></div></div>{% endif %}
+  {% if sets.issue %}
+  <p class="hint">Look at the letter the student wrote in the box and at the bubbles. If that does not settle it, check the question paper the student handed in.
+    {% if sets.hint %}Judging by the answers alone, this looks like set <strong lang="bn">{{ sets.hint }}</strong>.{% elif sets.checked %}The answers alone do not show which set this is.{% endif %}
+    The sheet is not marked until a person chooses its set.</p>
+  {% if editable and sheet.status != "void" %}
+  <form method="post" class="choices">{% csrf_token %}<input type="hidden" name="op" value="set"><input type="hidden" name="then" value="next">
+    {% for l in sets.letters %}<button class="btn" name="set" value="{{ forloop.counter0 }}">Set <span lang="bn">{{ l }}</span></button>{% endfor %}
+  </form>
+  {% endif %}
+  {% elif can_manage and editable and sheet.status != "void" %}
+  <details class="fix"><summary>Change the set (Super Admin)</summary>
+    <form method="post" class="toolbar">{% csrf_token %}<input type="hidden" name="op" value="set">
+      <label for="sv">Set</label><select id="sv" name="set" lang="bn">{% for l in sets.letters %}<option value="{{ forloop.counter0 }}"{% if l == sets.name %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+      <label for="sr">Why</label><input id="sr" name="reason" required size="30" maxlength="255">
+      <button class="btn">Change</button>
+    </form>
+    <p class="hint">The set decides which question each answer belongs to. Every change is recorded with your name and the reason, and the student's result is flagged.</p>
+  </details>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if doubts %}
+<section class="panel" id="doubts">
+  <h2>Marks to decide <span class="count" id="doubt-count">{{ doubts|length }}</span></h2>
+  <p class="hint">The reader was not sure about these. Look at the row and choose what the student marked. Two filled bubbles = Several (counts as wrong). A cancelled or faint mark that is clearly not an answer = ignore it.</p>
+  <p class="doubt-done" id="doubt-done" role="status" hidden></p>
+  {% for d in doubts %}
+  <div class="doubt" data-q="{{ d.q }}">
+    <p class="doubt-q">Question {{ d.q }} <span class="doubt-note" role="status"></span></p>
+    <div class="crop" style="background-image:url({{ img }});{{ d.style }}" role="img" aria-label="Row of question {{ d.q }} on the sheet"></div>
+    {% if editable %}
+    <form method="post" class="choices">{% csrf_token %}<input type="hidden" name="op" value="answer"><input type="hidden" name="question" value="{{ d.q }}"><input type="hidden" name="then" value="next">
+      {% for l in letters %}<button class="btn" name="value" value="{{ forloop.counter0 }}" lang="bn">{{ l }}</button>{% endfor %}
+      <button class="btn" name="value" value="blank">Blank</button>
+      <button class="btn" name="value" value="multi">Several</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>Answers as they will be marked</h2>
+  {% if sets %}<p class="hint">Numbered as on the answer sheet{% if sets.name and not sets.issue %}, which follows the question paper of set <span lang="bn">{{ sets.name }}</span>{% endif %}.</p>{% endif %}
+  <ol class="answers" id="answers">{% for a in answers %}<li{% if a.doubt %} class="doubt-cell"{% endif %}><span>{{ a.q }}</span> <b lang="bn">{{ a.label }}</b></li>{% endfor %}</ol>
+  {% if can_manage and editable and sheet.status != "void" %}
+  <details class="fix"><summary>Change an answer (Super Admin)</summary>
+    <form method="post" class="toolbar">{% csrf_token %}<input type="hidden" name="op" value="answer">
+      <label for="fq">Question</label><input id="fq" name="question" type="number" min="1" max="{{ event.question_count }}" required style="width:5rem">
+      <label for="fv">Answer</label><select id="fv" name="value">{% for l in letters %}<option value="{{ forloop.counter0 }}">{{ l }}</option>{% endfor %}<option value="blank">Blank</option><option value="multi">Several</option></select>
+      <label for="fr">Why</label><input id="fr" name="reason" required size="30" maxlength="255">
+      <button class="btn">Change</button>
+    </form>
+    <p class="hint">Every change is recorded with your name and the reason, and the student's result is flagged.</p>
+  </details>{% endif %}
+</section>
+
+<details class="panel fullsheet"><summary>The whole sheet</summary>
+  <img src="{{ img }}" alt="Photo of sheet #{{ sheet.pk }}, straightened" loading="lazy" width="1680" height="2376">
+</details>
+
+{% if editable %}
+<section class="panel">
+  {% if sheet.status == "void" %}
+  <form method="post" class="toolbar">{% csrf_token %}<input type="hidden" name="op" value="restore">
+    <button class="btn">Bring this sheet back</button></form>
+  {% else %}
+  <h2>Set this sheet aside</h2>
+  <form method="post" class="toolbar">{% csrf_token %}<input type="hidden" name="op" value="aside">
+    <label for="ar">Why</label><input id="ar" name="reason" required size="36" maxlength="255" placeholder="e.g. the same sheet was photographed twice">
+    <button class="btn danger-btn">Set aside</button></form>
+  <p class="hint">A sheet that is set aside is not marked. Nothing is deleted; it can be brought back.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>History</h2>
+  <ul class="plain" id="history">
+    {% for s in scans %}<li><small class="muted">{{ s.created_at|date:"d/m H:i" }}</small> Photo by {{ s.uploaded_by.full_name|default:"—" }}: {{ s.get_status_display }}</li>{% endfor %}
+    {% for d in decisions %}<li><small class="muted">{{ d.created_at|date:"d/m H:i" }}</small> {{ d.actor.full_name|default:"—" }}:
+      {% if d.kind == "answer" %}question {{ d.question }}: {{ d.before }} → <strong>{{ d.after }}</strong>
+      {% elif d.kind == "id" %}student: {{ d.before }} → <strong>{{ d.after }}</strong>
+      {% elif d.kind == "set" %}set: <span lang="bn">{{ d.before }}</span> → <strong lang="bn">{{ d.after }}</strong>
+      {% elif d.kind == "void" %}set aside{% else %}brought back{% endif %}{% if d.reason %} <span class="muted">({{ d.reason }})</span>{% endif %}</li>{% endfor %}
+  </ul>
+</section>
+{% endblock %}
+{% block scripts %}{% if doubts and editable %}<script src="{% static 'exams/sheet.js' %}" defer></script>{% endif %}{% endblock %}

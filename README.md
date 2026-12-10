@@ -142,6 +142,23 @@ numbered batches (oldest registration first by default, so batches stay stable a
 join). Each batch can be viewed, exported to CSV, or messaged on its own; message batches
 record which student batch they were sent to.
 
+## Exams (offline rounds)
+
+Dashboard → **Exams**: one printed answer sheet for the year, a question paper made from an Excel
+file, results from phone photos of the answer sheets. A Super Admin sets an exam up and assigns
+**Examiners** (a role that sees only its own exams); an exam has 5–100 questions and 1–4 **sets**
+(same questions in a different order, one paper per set, a set code on the answer sheet, a sheet
+marked only by its own set); attendance is marked at the door of the hall (present, with a
+guardian or not, who marked it and when; a student who forgot the ID is found by the guardian's
+phone or email); the answer key and scanning stay locked until
+the exam's end time; on the scan page the photo is taken by itself when the sheet's four corner
+squares are in view and the phone is still; unclear marks go to a person, who decides each with one
+button and no page load; the lead examiner submits and the results are
+downloaded as Excel or CSV with the students' details from registration. Needs
+`pip install -r requirements-exams.txt` (numpy, OpenCV, Typst; the Docker image has them). Photos of
+sheets are kept in `exam-scans/` (private; a volume in production). Details: `PROJECT_GUIDE.md`
+section 2, `docs/ARCHITECTURE.md`, `docs/EXAM_OMR_PLAN.md`.
+
 ## Management commands
 
 | Command | Purpose |
@@ -161,14 +178,16 @@ record which student batch they were sent to.
 DJANGO_DEBUG=1 python manage.py test tests
 ```
 
-370 tests, run against real PostgreSQL (the integrity rules live in the database, so SQLite
+471 tests, run against real PostgreSQL (the integrity rules live in the database, so SQLite
 would not exercise them). They cover: the full register flow over HTTP; WS ID sequencing;
 roll-or-SID, phone, thana-in-district and consent rules; honeypot; OTP typo warning,
 hashing, lockout and rate limits; school resolution (exact / abbreviation / alias / new
 pending) and typeahead scoping; DB-level refusal of deletes, audit tampering, bad phone and
 cross-district thanas; role permissions on every page; edit history; view/export
 auditing; archive/restore; filters; region reassignment; school merge; bulk email with
-opt-in filter, delivery webhook and resend; admin management and login auditing.
+opt-in filter, delivery webhook and resend; admin management and login auditing; the Exams
+module from simulated phone photos to results, with prints and paper as real photos showed them
+(`tests/test_exams.py`, needs `requirements-exams.txt`).
 
 ## Roadmap coverage
 

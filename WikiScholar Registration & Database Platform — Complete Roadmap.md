@@ -27,7 +27,8 @@
 | Secure query interface for advanced users (5.2) | **Built** (2026-10-12) as a limited query builder: **advanced search** with ALL/ANY condition groups on Students and Schools (whitelisted fields only, no SQL, 5 s time limit) and **shared saved searches** |
 | Government school list (BANBEIS, 19,718 schools) with EIIN and government data; school names in capitals | **Built** (2026-10-12) |
 | Field-level encryption at rest (6) | **Not built**: TLS, disk encryption and least privilege are assumed; stored provider secrets are encrypted |
-| Phase 2+ modules (Section 9) | **Not started**; the module registry and architecture are ready for them |
+| Phase 2: Exam module (Section 9) | **Built, first version** (2026-12-06, 10.6): offline rounds marked from phone photos of a printed answer sheet. Not yet tried with real printed sheets |
+| Other Phase 2+ modules (Section 9) | **Not started**; the module registry and architecture are ready for them |
 
 ## 0. Context & Vision
 
@@ -452,4 +453,16 @@ Features and decisions added while building and testing the MVP. Each is live an
 5. ~~Saved queries / limited query builder (Section 5.2).~~ **Built** (advanced search + shared saved searches).
 6. Field-level encryption of phone, email and guardian name.
 7. A real job queue (Celery/RQ) if bulk volumes outgrow the cron-driven `send_queued`.
-8. Phase 2: the Exam module, as a new app using `wikischolar_id` (Section 9).
+8. ~~Phase 2: the Exam module, as a new app using `wikischolar_id` (Section 9).~~ **Built** (10.6).
+   Next for it: a trial with real printed sheets and phones, question-paper sets, a tie-break rule,
+   a retention period for sheet photos.
+
+### 10.6 Exams module (2026-12-06)
+| Change | Why |
+|---|---|
+| New app `apps/exams` under Dashboard → Exams, not a separate site | one sign-in, one audit log, one database; results need the registration data |
+| New role **Examiner** (only the exams it is assigned to); the exam admin is the existing **Super Admin** | the committee's decision; an "Organiser (statistics only)" role already existed |
+| One answer-sheet design for the year, as a print-ready PDF, with `WS-2027-` printed and the six ID digits as bubbles | one print run for every round; the ID is read by machine and checked against the exam's list |
+| Question paper PDF from an Excel file; questions and key stored encrypted; key and scanning locked until the end time | the paper and the key are the most sensitive data of a round |
+| Phone photos read on the server; unclear marks and IDs go to a person; every decision kept | "0 error" means never guessing; 100 sheets in 15 minutes means most sheets need no person |
+| Lead examiner submits with a hand count of sheets; a Super Admin makes results final | two steps and two people between a photo and an announced result |
