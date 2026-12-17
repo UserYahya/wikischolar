@@ -97,6 +97,9 @@ class NotificationLog(models.Model):
     error = models.TextField(blank=True)
     attempts = models.PositiveSmallIntegerField(default=0)
     resend_of = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="resends")
+    # This recipient's own placeholder values, e.g. {"access code": "HsFw…"} from an uploaded sheet
+    # (queue_sms_from_csv). Keys are placeholder_key() of the column heading. Empty for ordinary batches.
+    values = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(default=timezone.now, db_index=True)
     sent_at = models.DateTimeField(null=True, blank=True)
     status_updated_at = models.DateTimeField(null=True, blank=True)

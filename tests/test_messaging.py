@@ -10,7 +10,7 @@ from django.test import override_settings
 
 from apps.core.models import AuditLog
 from apps.notifications import services as notify
-from apps.notifications.models import EmailBatch, EmailSettings, NotificationLog
+from apps.notifications.models import EmailBatch, EmailSettings, NotificationLog, SmsBatch
 from apps.reference.models import School
 
 from .base import WSTestCase
@@ -427,3 +427,101 @@ class BouncedEmailTests(WSTestCase):
         mail.outbox.clear()
         self.send_batch("After")
         self.assertEqual(len(mail.outbox), 3)
+
+
+class SmsFromCsvTests(WSTestCase):
+    """queue_sms_from_csv: every column heading of an uploaded sheet is a placeholder."""
+    HEAD = ["WikiScholar ID", "Student name", "Email", "Time", "Access code", "Phone"]
+    BODY = ("Round 1 Exam of WikiScholar 2027 for attendee {WikiScholar ID} will be held on December 19 at "
+            "12:55 pm. For more details, check the email you registered with.")
+
+    def setUp(self):
+        super().setUp()
+        self.a = self.register(email="a1@gmail.com")["wikischolar_id"]
+        self.b = self.register(email="a2@gmail.com")["wikischolar_id"]  # sibling: same guardian phone
+        self.c = self.register(email="a3@gmail.com", phone="01812345678")["wikischolar_id"]
+
+    def write_csv(self, rows, head=None):
+        import csv
+        import tempfile
+        fh = tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False, newline="", encoding="utf-8-sig")
+        self.addCleanup(lambda: __import__("os").unlink(fh.name))
+        with fh:
+            writer = csv.writer(fh)
+            writer.writerow(head or self.HEAD)
+            writer.writerows(rows)
+        return fh.name
+
+    def rows(self):
+        return [[self.a, "Rahim A", "a1@gmail.com", "দুপুর ১২টা ৫৫ মিনিটে", "CODE-A", "01712345678"],
+                [self.b, "Rahim B", "a2@gmail.com", "দুপুর ১২টা ৫৫ মিনিটে", "CODE-B", "01712345678"],
+                [self.c, "Rahim C", "a3@gmail.com", "দুপুর ১২টা ৫৫ মিনিটে", "CODE-C", "01999999999"],
+                ["WS-2027-999999", "Ghost", "g@gmail.com", "", "CODE-X", "01711111111"],
+                ["", "", "", "", "", ""]]
+
+    def run_cmd(self, *args, body=None):
+        out = io.StringIO()
+        call_command("queue_sms_from_csv", *args, "--body", body or self.BODY, "--name", "R1 SMS - Surma",
+                     "--user", "admin@ws.test", stdout=out)
+        return out.getvalue()
+
+    def test_render_fills_values_whatever_the_case_and_leaves_unknown_braces(self):
+        values = {"access code": "HsFw", "student name": "Md Fahim"}
+        self.assertEqual(notify.render("{Access code}/{ACCESS_CODE}/{student-name}/{nope}/{", None, values),
+                         "HsFw/HsFw/Md Fahim/{nope}/{")
+
+    def test_sms_segments(self):
+        self.assertEqual(notify.sms_segments(self.BODY.replace("{WikiScholar ID}", "WS-2027-000468")), ("gsm", 1))
+        self.assertEqual(notify.sms_segments("a" * 160), ("gsm", 1))
+        self.assertEqual(notify.sms_segments("a" * 161), ("gsm", 2))
+        self.assertEqual(notify.sms_segments("a" * 159 + "€"), ("gsm", 2))  # € takes two places
+        self.assertEqual(notify.sms_segments("12:55 pm – 1:40 pm"), ("unicode", 1))  # en dash
+        self.assertEqual(notify.sms_segments("দুপুর" * 15), ("unicode", 2))
+
+    def test_dry_run_reports_and_saves_nothing(self):
+        out = self.run_cmd(self.write_csv(self.rows()), "--dry-run")
+        self.assertIn("recipients: 3", out)
+        self.assertIn("no WikiScholar ID", out)
+        self.assertIn("WS-2027-999999", out)
+        self.assertIn(f"{self.c}: record 01812345678, CSV 01999999999", out)
+        self.assertIn("total SMS credit needed: 3", out)
+        self.assertIn(f"attendee {self.a} will be held", out)
+        self.assertFalse(SmsBatch.objects.exists())
+
+    def test_unknown_placeholder_is_refused(self):
+        from django.core.management.base import CommandError
+        with self.assertRaisesMessage(CommandError, "Unknown placeholder {Acess code}"):
+            self.run_cmd(self.write_csv(self.rows()), body="Code: {Acess code}")
+
+    def test_bangla_column_is_flagged_as_unicode(self):
+        out = self.run_cmd(self.write_csv(self.rows()), "--dry-run", body="{WikiScholar ID} at {Time}")
+        self.assertIn("3 message(s) are Unicode", out)
+
+    def test_queues_one_batch_and_each_student_gets_their_own_values(self):
+        out = self.run_cmd(self.write_csv(self.rows()), body="{WikiScholar ID} code {Access code}, {name}")
+        batch = SmsBatch.objects.get()
+        self.assertIn(f"Queued {batch.batch_code} (3 SMS)", out)
+        self.assertEqual(batch.created_by, self.admin)
+        logs = {l.wikischolar_id: l for l in batch.logs.all()}
+        self.assertEqual(set(logs), {self.a, self.b, self.c})  # siblings on one phone both get theirs
+        self.assertEqual(logs[self.a].values, {"wikischolar id": self.a, "access code": "CODE-A"})
+        self.assertEqual(logs[self.c].destination, "01812345678")  # the number on record by default
+        sent = []
+        from apps.notifications.providers.base import SendResult
+        with mock.patch("apps.notifications.providers.sms.ConsoleSmsProvider.send",
+                        side_effect=lambda to, body, subject="": sent.append((to, body)) or SendResult(ok=True)):
+            self.assertEqual(notify.dispatch_batch(batch), 0)
+        self.assertIn(("01712345678", f"{self.a} code CODE-A, Rahim Uddin"), sent)
+        self.assertIn(("01712345678", f"{self.b} code CODE-B, Rahim Uddin"), sent)
+        self.assertTrue(AuditLog.objects.filter(action="messages.batch_created", actor=self.admin).exists())
+
+    def test_phone_from_csv(self):
+        self.run_cmd(self.write_csv(self.rows()), "--phone-from-csv")
+        self.assertEqual(SmsBatch.objects.get().logs.get(wikischolar_id=self.c).destination, "01999999999")
+
+    def test_resend_keeps_the_values(self):
+        self.run_cmd(self.write_csv(self.rows()), body="{Access code}")
+        batch = SmsBatch.objects.get()
+        batch.logs.filter(wikischolar_id=self.a).update(status="failed")
+        new = notify.queue_resend_failed(batch, request=None)
+        self.assertEqual(new.get().values, {"access code": "CODE-A"})

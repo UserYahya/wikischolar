@@ -40,12 +40,50 @@ def provider_for(channel):
     return _providers[path]
 
 
-def render(template, student):
-    """Fill {name} and {wikischolar_id}. Plain replacement, so any other braces in the text
-    (e.g. "{" in a link or a typo like "{nam}") are sent as typed instead of raising an error."""
+_ANY_PLACEHOLDER = re.compile(r"\{([^{}\n]{1,60})\}")
+
+
+def placeholder_key(text):
+    """How a column heading and a {placeholder} are matched: case, spaces, underscores and hyphens
+    don't matter, so {Student Name}, {student name} and {STUDENT_NAME} all mean "Student name"."""
+    return " ".join(re.sub(r"[\s_\-]+", " ", str(text)).lower().split())
+
+
+def placeholders_in(template):
+    """The {placeholders} in a message, as written (in order, without repeats)."""
+    return list(dict.fromkeys(_ANY_PLACEHOLDER.findall(template or "")))
+
+
+def render(template, student, values=None):
+    """Fill this recipient's own values (e.g. {Access code} from an uploaded sheet), then {name} and
+    {wikischolar_id}. Plain replacement, so any other braces in the text (e.g. "{" in a link or a typo
+    like "{nam}") are sent as typed instead of raising an error."""
+    if values:
+        template = _ANY_PLACEHOLDER.sub(lambda m: str(values.get(placeholder_key(m.group(1)), m.group(0))), template)
     if student is None:
         return template
     return template.replace("{name}", student.student_name).replace("{wikischolar_id}", student.wikischolar_id)
+
+
+# GSM 03.38: the plain SMS alphabet. Characters in the extension table take two places; any other
+# character (Bangla, curly quotes, an en dash…) makes the whole SMS Unicode (UCS-2).
+_GSM_BASIC = set("@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?"
+                 "¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà")
+_GSM_EXT = set("^{}\\[~]|€\f")
+
+
+def sms_segments(text):
+    """(encoding, segments) for one SMS: "gsm" holds 160 characters (153 per part when split),
+    "unicode" only 70 (67 per part). Gateways charge per segment."""
+    if all(c in _GSM_BASIC or c in _GSM_EXT for c in text):
+        length = sum(2 if c in _GSM_EXT else 1 for c in text)
+        single, part, encoding = 160, 153, "gsm"
+    else:
+        length = len(text.encode("utf-16-le")) // 2
+        single, part, encoding = 70, 67, "unicode"
+    if length <= single:
+        return encoding, 1
+    return encoding, -(-length // part)
 
 
 SUPPRESSED_ERROR = "Not sent: this address hard-bounced on {date} (see Bounced emails)."
@@ -341,10 +379,17 @@ def send_test_email(email_settings, to):
 # ---- Bulk batches ---------------------------------------------------------- #
 @transaction.atomic
 def create_batch(*, channel, students, body, subject="", name="", filter_snapshot=None, opted_in_only=False,
-                 request):
-    """Create the batch and one queued log per recipient. Nothing is sent yet (see dispatch_batch)."""
+                 request, user=None, values_by_student=None, destination_by_student=None):
+    """Create the batch and one queued log per recipient. Nothing is sent yet (see dispatch_batch).
+
+    request is None when run from a management command: then `user` is the admin it's recorded under.
+    values_by_student ({student pk: {placeholder key: value}}) gives each recipient its own placeholder
+    values; destination_by_student overrides the phone/email on record for some students."""
+    values_by_student = values_by_student or {}
+    destination_by_student = destination_by_student or {}
+    user = request.user if request is not None else user
     common = {"name": name, "body": body, "filter_snapshot": filter_snapshot or {}, "opted_in_only": opted_in_only,
-              "created_by": request.user}
+              "created_by": user}
     if channel == Channel.EMAIL:
         batch = EmailBatch.objects.create(batch_code=ids.next_code("email_batch", "EB", width=4), subject=subject,
                                           **common)
@@ -352,12 +397,13 @@ def create_batch(*, channel, students, body, subject="", name="", filter_snapsho
         batch = SmsBatch.objects.create(batch_code=ids.next_code("sms_batch", "SB", width=4), **common)
     fk = "email_batch" if channel == Channel.EMAIL else "sms_batch"
     rows = [NotificationLog(channel=channel, kind=NotificationLog.Kind.BULK, student_id=pk, wikischolar_id=wsid,
-                            destination=email if channel == Channel.EMAIL else phone, **{fk: batch})
+                            destination=destination_by_student.get(pk) or (email if channel == Channel.EMAIL else phone),
+                            values=values_by_student.get(pk, {}), **{fk: batch})
             for pk, wsid, email, phone in students.order_by().values_list("pk", "wikischolar_id", "email", "phone")]
     NotificationLog.objects.bulk_create(rows, batch_size=1000)
     batch.recipient_count = len(rows)
     batch.save(update_fields=["recipient_count"])
-    audit.record("messages.batch_created", request=request, entity=batch,
+    audit.record("messages.batch_created", request=request, actor=user, entity=batch,
                  meta={"channel": channel, "name": name, "recipients": len(rows), "filter": filter_snapshot or {}})
     return batch
 
@@ -391,7 +437,7 @@ def dispatch_batch(batch, only_logs=None, time_limit=None):
                    .select_related("student").filter(pk=pk, status=Status.QUEUED).first())
             if log is None:  # another worker has it, or it was already sent
                 continue
-            _deliver(log, render(batch.body, log.student), render(subject, log.student))
+            _deliver(log, render(batch.body, log.student, log.values), render(subject, log.student, log.values))
     remaining = batch.logs.filter(status=Status.QUEUED).count()
     if remaining == 0:
         batch.status, batch.completed_at = batch.Status.COMPLETED, timezone.now()
@@ -410,7 +456,7 @@ def queue_resend_failed(batch, *, request):
         dest = log.student.email if batch.channel == Channel.EMAIL else log.student.phone
         new.append(NotificationLog.objects.create(
             channel=batch.channel, kind=log.kind, student=log.student, wikischolar_id=log.wikischolar_id,
-            destination=dest, resend_of=log, **{fk: batch}))
+            destination=dest, values=log.values, resend_of=log, **{fk: batch}))
     audit.record("messages.resend_failed", request=request, entity=batch, meta={"count": len(new)})
     return NotificationLog.objects.filter(pk__in=[n.pk for n in new])
 

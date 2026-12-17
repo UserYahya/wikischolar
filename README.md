@@ -170,6 +170,7 @@ section 2, `docs/ARCHITECTURE.md`, `docs/EXAM_OMR_PLAN.md`.
 | `create_super_admin --email --name [--password]` | Bootstrap the first Super Admin; everyone else is created from the dashboard. |
 | `check_host` | Pre-flight on a new server: Python, PostgreSQL 13+, `pg_trgm`, settings, migrations, cache. |
 | `find_non_english` | List stored names, school names, rolls or SIDs that aren't English (entered before the English-only rule). |
+| `queue_sms_from_csv CSV --body TEXT --name LABEL --user EMAIL [--dry-run] [--phone-from-csv]` | Queue one SMS batch from a CSV (e.g. a Google Sheet tab downloaded as CSV), matched by the `WikiScholar ID` column. Every column heading works as a placeholder: `{Student name}`, `{Access code}`… (case and spaces don't matter). The dry run lists unmatched IDs and phones that differ, shows samples and the SMS credit needed (Bangla text costs more). `send_queued` sends it; follow it on Messages. |
 | `send_queued` | Send queued messages of large batches, and retry undelivered confirmation emails. Run from **one** worker/cron (see compose `worker`). |
 
 ## Tests
