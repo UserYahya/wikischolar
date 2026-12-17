@@ -1,0 +1,134 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Send SMS from a sheet{% endblock %}
+{% block content %}
+<header class="page-head"><div>
+  <p class="crumb"><a href="{% url 'dashboard:batches' %}">Messages</a></p>
+  <h1>Send SMS from a sheet</h1></div></header>
+<p class="lede">Upload one sheet tab as a CSV file. Each row with a WikiScholar ID gets one SMS, and every column heading
+  can be used in the message, for example <code>{WikiScholar ID}</code> or <code>{Access code}</code>.
+  Check the preview, then queue the batch.</p>
+
+<form method="post" enctype="multipart/form-data" class="edit-form" id="smsCsv">
+  {% csrf_token %}
+  {% if form.non_field_errors %}<p class="error-box">{{ form.non_field_errors|join:" " }}</p>{% endif %}
+  <div><label for="id_name">Batch name</label>{{ form.name }}{{ form.name.errors }}
+    <p class="hint">Required, in English. Use it to find this send on the Messages page later.</p></div>
+
+  <div><label for="id_file">CSV file</label>
+    {% if upload_name %}<p>Using <strong>{{ upload_name }}</strong>. <button class="link" name="op" value="clear" formnovalidate>Remove</button> or choose another file:</p>{% endif %}
+    <input type="file" id="id_file" name="file" accept=".csv,text/csv" {% if not upload_name %}required{% endif %}>
+    {% if file_error %}<ul class="errorlist"><li>{{ file_error }}</li></ul>{% endif %}
+    <p class="hint">In Google Sheets open the tab, then File → Download → Comma-separated values (.csv). It needs a
+      <strong>WikiScholar ID</strong> column. Up to {{ max_mb }} MB. One file at a time: each tab becomes its own batch.</p></div>
+
+  <div><label for="id_body">Message</label>
+    <p class="placeholders" id="placeholders" {% if not headings %}hidden{% endif %}>
+      <span class="hint">Click to insert:</span>
+      {% for h in headings %}<button type="button" class="btn small" data-insert="{{ h }}">{{ h }}</button>{% endfor %}
+    </p>
+    {{ form.body }}{{ form.body.errors }}
+    <p class="hint" id="smsCount"></p>
+    <p class="hint">Write in English to keep it to 1 SMS. Bangla text, curly quotes or an en dash (–) make it
+      Unicode: only 70 characters fit in one SMS, so it costs 2–3 times as much.</p></div>
+
+  <label class="inline"><input type="checkbox" name="phone_from_csv" {% if form.phone_from_csv.value %}checked{% endif %}>
+    Send to the file's <strong>Phone</strong> column instead of the phone number on the student's record</label>
+
+  <div class="row"><button class="btn{% if not prepared %} primary{% endif %}" name="op" value="preview">Preview</button></div>
+
+  {% if prepared %}
+  <section class="import-preview" id="preview">
+    <h2>Check before sending</h2>
+    <ul class="import-counts">
+      <li><span class="tag ok">{{ prepared.recipients|length }}</span> will get an SMS</li>
+      <li><span class="status">{{ prepared.rows }}</span> rows in the file</li>
+      {% if prepared.missing %}<li><span class="status failed">{{ prepared.missing|length }}</span> ID{{ prepared.missing|length|pluralize }} not found (skipped)</li>{% endif %}
+      {% if prepared.repeated %}<li><span class="status">{{ prepared.repeated|length }}</span> repeated (first row kept)</li>{% endif %}
+      {% if prepared.blank %}<li><span class="status">{{ prepared.blank }}</span> row{{ prepared.blank|pluralize }} without an ID (skipped)</li>{% endif %}
+      {% if prepared.bad_phone %}<li><span class="status failed">{{ prepared.bad_phone|length }}</span> without a valid phone in the file (skipped)</li>{% endif %}
+    </ul>
+    <p><strong>{{ prepared.total_segments }} SMS credit{{ prepared.total_segments|pluralize }}</strong> needed
+      ({% if prepared.min_segments == prepared.max_segments %}{{ prepared.max_segments }}{% else %}{{ prepared.min_segments }}–{{ prepared.max_segments }}{% endif %}
+      SMS per student).</p>
+    {% if prepared.unicode_count %}<p class="notice">{{ prepared.unicode_count }} message{{ prepared.unicode_count|pluralize }}
+      contain Bangla or other special characters, so they are sent as Unicode (70 characters per SMS) and cost more.
+      For example, the sheet's Bangla <em>Time</em> column does this: type the time in English instead.</p>{% endif %}
+    {% if prepared.missing %}<details><summary>IDs not found</summary><p>{{ prepared.missing|join:", " }}</p></details>{% endif %}
+    {% if prepared.differ %}<details><summary>{{ prepared.differ|length }} phone number{{ prepared.differ|length|pluralize }} in the file differ from the student's record
+      (sending to {% if form.phone_from_csv.value %}the file's number{% else %}the number on record{% endif %})</summary>
+      <div class="scroll"><table class="data compact"><thead><tr><th>WikiScholar ID</th><th>On record</th><th>In the file</th></tr></thead>
+        <tbody>{% for wsid, record, sheet in prepared.differ %}<tr><td>{{ wsid }}</td><td>{{ record }}</td><td>{{ sheet }}</td></tr>{% endfor %}</tbody></table></div>
+    </details>{% endif %}
+    <h3>Sample messages</h3>
+    <div class="scroll"><table class="data">
+      <thead><tr><th>To</th><th>WikiScholar ID</th><th>Message</th></tr></thead>
+      <tbody>{% for phone, wsid, text in samples %}<tr><td class="nowrap">{{ phone }}</td><td class="nowrap">{{ wsid }}</td><td>{{ text }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <input type="hidden" name="fingerprint" value="{{ fingerprint }}">
+    <input type="hidden" name="confirm_count" value="{{ prepared.recipients|length }}">
+    <div class="row">
+      <button class="btn primary" name="op" value="send" id="sendBtn">Send to {{ prepared.recipients|length }} student{{ prepared.recipients|length|pluralize }}</button>
+      <span class="hint">Changed the message? Click Preview again first.</span>
+    </div>
+  </section>
+  {% endif %}
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const f = document.getElementById("smsCsv");
+  const body = document.getElementById("id_body");
+  const box = document.getElementById("placeholders");
+  const count = document.getElementById("smsCount");
+  const sendBtn = document.getElementById("sendBtn");
+  const previewed = body.value;
+
+  const insert = (heading) => {
+    const text = `{${heading}}`, at = body.selectionStart ?? body.value.length;
+    body.value = body.value.slice(0, at) + text + body.value.slice(body.selectionEnd ?? at);
+    body.focus();
+    body.selectionStart = body.selectionEnd = at + text.length;
+    body.dispatchEvent(new Event("input"));
+  };
+  box.addEventListener("click", (e) => { const b = e.target.closest("[data-insert]"); if (b) insert(b.dataset.insert); });
+
+  // Show the headings of a newly chosen file straight away (first line of the CSV).
+  const splitCsvLine = (line) => {
+    const out = []; let cur = "", quoted = false;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (quoted) { if (c === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') quoted = false; else cur += c; }
+      else if (c === '"') quoted = true; else if (c === ",") { out.push(cur); cur = ""; } else cur += c;
+    }
+    out.push(cur);
+    return out.map((h) => h.trim()).filter(Boolean);
+  };
+  document.getElementById("id_file").addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    file.slice(0, 64 * 1024).text().then((text) => {
+      const headings = splitCsvLine(text.replace(/^﻿/, "").split(/\r?\n/)[0] || "");
+      box.querySelectorAll("[data-insert]").forEach((b) => b.remove());
+      headings.forEach((h) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "btn small"; b.dataset.insert = h; b.textContent = h;
+        box.appendChild(b);
+      });
+      box.hidden = !headings.length;
+      if (sendBtn) sendBtn.disabled = true;  // a new file needs a new preview
+    });
+  });
+
+  const sync = () => {
+    const unicode = /[^\x00-\x7F£¥èéùìòÇØøÅåÆæßÉÄÖÑÜäöñüà§¿¡]/.test(body.value);
+    const hasPlaceholders = /\{[^{}]+\}/.test(body.value);
+    count.textContent = `${body.value.length} characters as typed${hasPlaceholders ? " (placeholders are replaced, so check the preview)" : ""}`
+      + `: about ${Math.max(1, Math.ceil(body.value.length / (unicode ? 70 : 160)))} SMS${unicode ? ", Unicode" : ""}.`;
+    if (sendBtn) sendBtn.disabled = body.value !== previewed;
+  };
+  body.addEventListener("input", sync);
+  sync();
+})();
+</script>
+{% endblock %}

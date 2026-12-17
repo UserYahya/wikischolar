@@ -2,8 +2,10 @@
 {% block title %}Messages{% endblock %}
 {% block content %}
 <header class="page-head"><h1>Messages</h1>
-  <a class="btn primary" href="{% url 'dashboard:students' %}">Choose recipients</a></header>
-<p class="lede">To send a message, filter the student list to the group you want, then choose “Message this group”. Every send is a
+  <div class="row">{% if perms_send %}<a class="btn" href="{% url 'dashboard:sms_from_csv' %}">Send SMS from a sheet</a>{% endif %}
+  <a class="btn primary" href="{% url 'dashboard:students' %}">Choose recipients</a></div></header>
+<p class="lede">To send a message, filter the student list to the group you want, then choose “Message this group”. To send each
+  student their own details (exam time, access code…) from a spreadsheet, use “Send SMS from a sheet”. Every send is a
   named batch linked to each recipient’s WikiScholar ID. Open a batch to see who got it and which messages were not delivered.</p>
 <form method="get" class="toolbar" role="search">
   <label for="bq" class="visually-hidden">Search batches</label>

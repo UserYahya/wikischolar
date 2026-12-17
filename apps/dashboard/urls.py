@@ -23,6 +23,7 @@ urlpatterns = [
 
     path("messages/", messaging.batch_list, name="batches"),
     path("messages/compose/", messaging.compose, name="compose"),
+    path("messages/sms-from-sheet/", messaging.sms_from_csv, name="sms_from_csv"),
     path("messages/bounced/", messaging.bounced_emails, name="bounced_emails"),
     path("messages/bounced/<int:pk>/remove/", messaging.bounced_email_remove, name="bounced_email_remove"),
     path("messages/domain-rules/", messaging.domain_rules, name="domain_rules"),

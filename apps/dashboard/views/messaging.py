@@ -12,6 +12,7 @@ from django.views.decorators.http import require_POST
 
 from apps.core import audit
 from apps.core.permissions import require_perm
+from apps.notifications import csv_batch
 from apps.notifications import services as notify
 from apps.notifications.models import Channel, EmailSuppression, InboxFullSettings, NotificationLog
 from apps.registration import services as registration
@@ -20,7 +21,7 @@ from .. import filters
 from apps.registration import validators
 from apps.registration.models import EmailDomainRule
 
-from ..forms import ComposeForm, EmailDomainRuleForm, InboxFullForm
+from ..forms import ComposeForm, EmailDomainRuleForm, InboxFullForm, SmsCsvForm
 from ._util import paginate
 
 # Recipient filter on a batch page: a delivery status, or "not_delivered" (failed + bounced).
@@ -60,6 +61,18 @@ def _report(request, batch, remaining):
             messages.error(request, f"Provider error: {error}{hint}")
 
 
+def _start_sending(request, batch, count):
+    """Small batches start sending in this request (and continue from the batch page); large ones are left
+    for the send_queued job."""
+    if count <= settings.WIKISCHOLAR["INLINE_DISPATCH_MAX"]:
+        remaining = notify.dispatch_batch(batch, time_limit=settings.WIKISCHOLAR["INLINE_DISPATCH_SECONDS"])
+        _report(request, batch, remaining)
+        return redirect(_batch_url(batch, keep_sending=bool(remaining)))
+    messages.success(request, f"“{batch.label}” ({batch.batch_code}) queued for {count} recipients. "
+                              "The send_queued job delivers it; you can also send it from this page.")
+    return redirect(_batch_url(batch))
+
+
 @require_perm("messages.view")
 def batch_list(request):
     f = {"q": request.GET.get("q", "").strip(), "channel": request.GET.get("channel", ""),
@@ -68,7 +81,7 @@ def batch_list(request):
         f["channel"] = ""
     return render(request, "dashboard/batches.html", {
         "batches": notify.find_batches(q=f["q"], channel=f["channel"], problems=f["problems"]), "f": f,
-        "channels": Channel.choices})
+        "channels": Channel.choices, "perms_send": request.user.has_perm_code("messages.send")})
 
 
 @require_perm("messages.send")
@@ -97,19 +110,61 @@ def compose(request):
                                         filter_snapshot=filters.snapshot(p),
                                         opted_in_only=d["channel"] == Channel.EMAIL and d["opted_in_only"],
                                         request=request)
-            if count <= settings.WIKISCHOLAR["INLINE_DISPATCH_MAX"]:
-                remaining = notify.dispatch_batch(batch, time_limit=settings.WIKISCHOLAR["INLINE_DISPATCH_SECONDS"])
-                _report(request, batch, remaining)
-                return redirect(_batch_url(batch, keep_sending=bool(remaining)))
-            messages.success(request, f"“{batch.label}” ({batch.batch_code}) queued for {count} recipients. "
-                                      "The send_queued job delivers it; you can also send it from this page.")
-            return redirect(_batch_url(batch))
+            return _start_sending(request, batch, count)
     return render(request, "dashboard/compose.html", {
         "form": form, "p": p, "hidden": [(k, v) for k, vals in filters.snapshot(p).items()
                                          for v in (vals if isinstance(vals, list) else [vals])],
         "count": count, "total_in_filter": base.count(), "channel": channel, "opted": opted,
         "filter_summary": filters.describe(filters.snapshot(p)),
     })
+
+
+CSV_SESSION_KEY = "sms_csv_upload"
+
+
+@require_perm("messages.send")
+def sms_from_csv(request):
+    """Upload one sheet tab as CSV, write the message with {Column heading} placeholders, preview, then queue.
+    The file waits in the session between preview and send; "Queue" only works for exactly the file and
+    message that were previewed (fingerprint) and the same number of recipients."""
+    upload = request.session.get(CSV_SESSION_KEY)
+    op = request.POST.get("op", "")
+    if request.method == "POST" and op == "clear":
+        request.session.pop(CSV_SESSION_KEY, None)
+        return redirect("dashboard:sms_from_csv")
+    form = SmsCsvForm(request.POST or None, request.FILES or None)
+    ctx = {"form": form, "max_mb": csv_batch.MAX_BYTES // (1024 * 1024)}
+    if request.method == "POST" and form.is_valid():
+        d, new_file = form.cleaned_data, request.FILES.get("file")
+        try:
+            if new_file:
+                text = csv_batch.decode(new_file.read(csv_batch.MAX_BYTES + 1))
+                upload = {"text": text, "file": new_file.name}
+                request.session[CSV_SESSION_KEY] = upload
+            elif not upload:
+                raise csv_batch.CsvBatchError("Choose the CSV file.")
+            prepared = csv_batch.prepare(upload["text"], d["body"], phone_from_csv=d["phone_from_csv"])
+        except csv_batch.CsvBatchError as exc:
+            ctx["file_error"] = str(exc)
+        else:
+            fp = csv_batch.fingerprint(upload["text"], d["body"].strip(), d["phone_from_csv"])
+            if op == "send":
+                if new_file or d["fingerprint"] != fp or d["confirm_count"] != len(prepared.recipients):
+                    messages.error(request, "The file, the message or the recipients changed since the preview. "
+                                            "Check the preview below and queue again.")
+                else:
+                    batch = csv_batch.queue(prepared, body=d["body"], name=d["name"], file_name=upload["file"],
+                                            request=request)
+                    request.session.pop(CSV_SESSION_KEY, None)
+                    return _start_sending(request, batch, batch.recipient_count)
+            ctx.update(prepared=prepared, fingerprint=fp, samples=prepared.samples(5))
+    if upload:
+        try:
+            headings = csv_batch.read(upload["text"])[0]
+        except csv_batch.CsvBatchError:
+            headings = {}
+        ctx.update(upload_name=upload["file"], headings=list(headings.values()))
+    return render(request, "dashboard/sms_from_csv.html", ctx)
 
 
 def _recipients(request, batch):

@@ -74,6 +74,23 @@ class ComposeForm(forms.Form):
         return data
 
 
+class SmsCsvForm(forms.Form):
+    """Messages -> Send SMS from a sheet (notifications.csv_batch)."""
+    name = forms.CharField(
+        max_length=120, label="Batch name",
+        error_messages={"required": "Give this batch a name, so you can find it and see who received it later."},
+        widget=forms.TextInput(attrs={"placeholder": "e.g. Round 1 SMS - Surma"}))
+    file = forms.FileField(required=False, label="CSV file")
+    body = forms.CharField(widget=forms.Textarea(attrs={"rows": 5}), max_length=1000, label="Message",
+                           error_messages={"required": "Write the message."})
+    phone_from_csv = forms.BooleanField(required=False)
+    fingerprint = forms.CharField(required=False, widget=forms.HiddenInput)
+    confirm_count = forms.IntegerField(required=False, widget=forms.HiddenInput)
+
+    def clean_name(self):
+        return english_text(self.cleaned_data["name"])
+
+
 class AdminCreateForm(forms.Form):
     full_name = forms.CharField(max_length=150)
     email = forms.EmailField()
