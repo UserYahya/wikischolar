@@ -429,8 +429,8 @@ class BouncedEmailTests(WSTestCase):
         self.assertEqual(len(mail.outbox), 3)
 
 
-class SmsFromCsvTests(WSTestCase):
-    """queue_sms_from_csv: every column heading of an uploaded sheet is a placeholder."""
+class SheetRows(WSTestCase):
+    """Three registered students (two siblings on one phone) and a sheet tab like the Round 1 batches."""
     HEAD = ["WikiScholar ID", "Student name", "Email", "Time", "Access code", "Phone"]
     BODY = ("Round 1 Exam of WikiScholar 2027 for attendee {WikiScholar ID} will be held on December 19 at "
             "12:55 pm. For more details, check the email you registered with.")
@@ -458,6 +458,11 @@ class SmsFromCsvTests(WSTestCase):
                 [self.c, "Rahim C", "a3@gmail.com", "দুপুর ১২টা ৫৫ মিনিটে", "CODE-C", "01999999999"],
                 ["WS-2027-999999", "Ghost", "g@gmail.com", "", "CODE-X", "01711111111"],
                 ["", "", "", "", "", ""]]
+
+
+
+class SmsFromCsvTests(SheetRows):
+    """queue_sms_from_csv: every column heading of an uploaded sheet is a placeholder."""
 
     def run_cmd(self, *args, body=None):
         out = io.StringIO()
@@ -525,3 +530,72 @@ class SmsFromCsvTests(WSTestCase):
         batch.logs.filter(wikischolar_id=self.a).update(status="failed")
         new = notify.queue_resend_failed(batch, request=None)
         self.assertEqual(new.get().values, {"access code": "CODE-A"})
+
+
+class SmsFromSheetPageTests(SheetRows):
+    """Messages -> Send SMS from a sheet: upload, preview, then send exactly what was previewed."""
+    URL = "/dashboard/messages/sms-from-sheet/"
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.admin)
+
+    def upload(self, op="preview", body=None, file=True, **extra):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        data = {"name": "R1 SMS - Surma", "body": body or self.BODY, "op": op, **extra}
+        if file:
+            with open(self.write_csv(self.rows()), "rb") as fh:
+                data["file"] = SimpleUploadedFile("Surma.csv", fh.read(), content_type="text/csv")
+        return self.client.post(self.URL, data)
+
+    def test_messages_page_links_here_and_viewers_cannot_open_it(self):
+        self.assertContains(self.client.get("/dashboard/messages/"), self.URL)
+        self.client.force_login(self.viewer)
+        self.assertNotContains(self.client.get("/dashboard/messages/"), self.URL)
+        self.assertNotEqual(self.client.get(self.URL).status_code, 200)
+
+    def test_preview_shows_counts_samples_and_placeholders_and_saves_nothing(self):
+        r = self.upload(body="{WikiScholar ID} code {Access code}")
+        p = r.context["prepared"]
+        self.assertEqual((len(p.recipients), p.total_segments), (3, 3))
+        self.assertContains(r, f"{self.a} code CODE-A")
+        self.assertContains(r, 'data-insert="Access code"')
+        self.assertContains(r, "WS-2027-999999")  # not found
+        self.assertContains(r, "Send to 3 students")
+        self.assertFalse(SmsBatch.objects.exists())
+
+    def test_unknown_placeholder_is_explained(self):
+        r = self.upload(body="{Acess code}")
+        self.assertContains(r, "Unknown placeholder {Acess code}")
+        self.assertNotIn("prepared", r.context)
+
+    def test_send_after_preview_queues_and_sends(self):
+        r = self.upload(body="{Access code}")
+        fp = r.context["fingerprint"]
+        r = self.upload(op="send", body="{Access code}", file=False, fingerprint=fp, confirm_count=3)
+        batch = SmsBatch.objects.get()
+        self.assertRedirects(r, f"/dashboard/messages/{batch.batch_code}/", fetch_redirect_response=False)
+        self.assertEqual(set(batch.logs.values_list("status", flat=True)), {"sent"})  # small: sent at once
+        self.assertEqual(batch.filter_snapshot["file"], "Surma.csv")
+        self.assertEqual(batch.created_by, self.admin)
+        self.assertContains(self.client.get(f"/dashboard/messages/{batch.batch_code}/"), "Sheet: Surma.csv (5 rows")
+        self.assertNotIn("sms_csv_upload", self.client.session)
+
+    def test_message_changed_after_preview_is_not_sent(self):
+        fp = self.upload(body="{Access code}").context["fingerprint"]
+        r = self.upload(op="send", body="{Access code}!", file=False, fingerprint=fp, confirm_count=3)
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "changed since the preview")
+        self.assertFalse(SmsBatch.objects.exists())
+
+    @override_settings(WIKISCHOLAR=ws(INLINE_DISPATCH_MAX=1))
+    def test_large_batch_is_left_for_the_cron_job(self):
+        fp = self.upload().context["fingerprint"]
+        self.upload(op="send", file=False, fingerprint=fp, confirm_count=3)
+        self.assertEqual(SmsBatch.objects.get().logs.filter(status="queued").count(), 3)
+
+    def test_remove_file(self):
+        self.upload()
+        self.client.post(self.URL, {"op": "clear"})
+        r = self.upload(op="preview", file=False)
+        self.assertContains(r, "Choose the CSV file")

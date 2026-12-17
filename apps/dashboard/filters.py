@@ -195,6 +195,10 @@ def describe(snap):
         out.append(("Message history", f"{mode}: {label}"))
     if snap.get("exam_name"):  # sent from an exam's Messages tab (apps/exams)
         out.append(("Exam", f"{snap['exam_name']}: {snap.get('exam_group') or 'everyone on the list'}"))
+    if snap.get("source") == "csv":  # Messages -> Send SMS from a sheet (notifications.csv_batch)
+        text = f"{snap.get('file') or 'uploaded file'} ({snap.get('rows', '?')} rows"
+        text += f", {snap['missing']} ID(s) not found)" if snap.get("missing") else ")"
+        out.append(("Sheet", text))
     if snap.get("batch") and snap.get("batch_size"):
         out.append(("Batch", f"#{snap['batch']} ({snap['batch_size']} per batch, sorted by {snap.get('sort') or 'newest'})"))
     return out
