@@ -9,6 +9,7 @@ from django.views.decorators.http import require_POST
 from apps.core import audit
 from apps.core.models import AuditLog
 from apps.core.permissions import require_perm
+from apps.core.utils import csv_row
 from apps.notifications import services as notify
 from apps.notifications.models import NotificationLog
 from apps.reference import services as ref
@@ -114,7 +115,7 @@ def student_export(request):
         yield "\ufeff"  # BOM so Excel reads Bangla correctly
         yield writer.writerow([c for c, _ in EXPORT_COLUMNS])
         for s in qs.iterator(chunk_size=1000):
-            yield writer.writerow([fn(s) for _, fn in EXPORT_COLUMNS])
+            yield writer.writerow(csv_row(fn(s) for _, fn in EXPORT_COLUMNS))
 
     resp = StreamingHttpResponse(rows(), content_type="text/csv; charset=utf-8")
     name = f"wikischolar-students-batch-{p['batch']}.csv" if p["batch"] else "wikischolar-students.csv"

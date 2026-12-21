@@ -16,6 +16,7 @@ from django.views.decorators.http import require_POST
 
 from apps.core import audit
 from apps.core.permissions import require_perm
+from apps.core.utils import csv_row
 from apps.dashboard.forms import ComposeForm
 from apps.notifications import services as notify
 from apps.notifications.models import Channel
@@ -583,7 +584,7 @@ def results_download(request, pk, kind):
     writer = csv.writer(buf)
     writer.writerow(headings)
     for row in rows:  # a leading = + - @ would be run as a formula by spreadsheet programs
-        writer.writerow([("'" + v) if isinstance(v, str) and v and v[0] in "=+-@" else v for v in row])
+        writer.writerow(csv_row(row))
     return _download("﻿" + buf.getvalue(), f"{_slug(event)}-results-{stamp}.csv", "text/csv; charset=utf-8")
 
 

@@ -12,7 +12,7 @@ from django.views.decorators.http import require_POST
 
 from apps.core import audit
 from apps.core.permissions import require_perm
-from apps.core.utils import english_text
+from apps.core.utils import csv_row, english_text
 from apps.reference import importer
 from apps.reference import services as ref
 from apps.reference.models import District, Region, School, Thana
@@ -110,7 +110,7 @@ def school_export(request):
         yield "\ufeff"  # BOM so Excel reads it as UTF-8
         yield writer.writerow([c for c, _ in SCHOOL_EXPORT_COLUMNS])
         for s in qs.iterator(chunk_size=2000):
-            yield writer.writerow([fn(s) for _, fn in SCHOOL_EXPORT_COLUMNS])
+            yield writer.writerow(csv_row(fn(s) for _, fn in SCHOOL_EXPORT_COLUMNS))
 
     resp = StreamingHttpResponse(lines(), content_type="text/csv; charset=utf-8")
     resp["Content-Disposition"] = f'attachment; filename="schools-{timezone.localdate():%Y-%m-%d}.csv"'

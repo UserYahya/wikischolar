@@ -94,3 +94,21 @@ def client_ip(request):
         if fwd:
             return fwd.split(",")[0].strip()
     return request.META.get("REMOTE_ADDR")
+
+
+# ---- CSV downloads ----------------------------------------------------------- #
+# A cell starting with one of these is run as a formula by Excel / Google Sheets / LibreOffice when the
+# file is opened. Text typed on the public form can start with "-" (names) or "=" "+" "-" (email
+# addresses), so every CSV download writes such text with a leading apostrophe: it shows as typed.
+CSV_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def csv_cell(value):
+    """`value` made safe for a CSV cell (only text is changed; numbers stay numbers)."""
+    if isinstance(value, str) and value.startswith(CSV_FORMULA_START):
+        return "'" + value
+    return value
+
+
+def csv_row(values):
+    return [csv_cell(v) for v in values]
