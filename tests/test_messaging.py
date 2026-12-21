@@ -464,10 +464,10 @@ class SheetRows(WSTestCase):
 class SmsFromCsvTests(SheetRows):
     """queue_sms_from_csv: every column heading of an uploaded sheet is a placeholder."""
 
-    def run_cmd(self, *args, body=None):
+    def run_cmd(self, *args, body=None, user="admin@ws.test"):
         out = io.StringIO()
         call_command("queue_sms_from_csv", *args, "--body", body or self.BODY, "--name", "R1 SMS - Surma",
-                     "--user", "admin@ws.test", stdout=out)
+                     "--user", user, stdout=out)
         return out.getvalue()
 
     def test_render_fills_values_whatever_the_case_and_leaves_unknown_braces(self):
@@ -520,9 +520,67 @@ class SmsFromCsvTests(SheetRows):
         self.assertIn(("01712345678", f"{self.b} code CODE-B, Rahim Uddin"), sent)
         self.assertTrue(AuditLog.objects.filter(action="messages.batch_created", actor=self.admin).exists())
 
-    def test_phone_from_csv(self):
-        self.run_cmd(self.write_csv(self.rows()), "--phone-from-csv")
-        self.assertEqual(SmsBatch.objects.get().logs.get(wikischolar_id=self.c).destination, "01999999999")
+    def test_phone_from_csv_is_for_super_admins_and_recorded(self):
+        from django.core.management.base import CommandError
+        with self.assertRaisesMessage(CommandError, "Only a Super Admin"):
+            self.run_cmd(self.write_csv(self.rows()), "--phone-from-csv")
+        self.run_cmd(self.write_csv(self.rows()), "--phone-from-csv", user="super@ws.test")
+        batch = SmsBatch.objects.get()
+        self.assertEqual(batch.logs.get(wikischolar_id=self.c).destination, "01999999999")
+        self.assertEqual((batch.filter_snapshot["phone_from_csv"], batch.filter_snapshot["phone_overrides"]), (True, 1))
+        audit = AuditLog.objects.get(action="messages.batch_created")
+        self.assertEqual(audit.meta["filter"]["phone_overrides"], 1)
+
+    def test_user_without_send_permission_is_refused(self):
+        from django.core.management.base import CommandError
+        with self.assertRaisesMessage(CommandError, "may not send messages"):
+            self.run_cmd(self.write_csv(self.rows()), user="viewer@ws.test")
+
+    def test_same_file_and_message_twice_needs_send_again(self):
+        from django.core.management.base import CommandError
+        path = self.write_csv(self.rows())
+        self.run_cmd(path)
+        with self.assertRaisesMessage(CommandError, "already sent as"):
+            self.run_cmd(path)
+        self.run_cmd(path, "--send-again")
+        self.assertEqual(SmsBatch.objects.count(), 2)
+
+    def test_sheet_cell_holding_a_placeholder_is_sent_as_typed(self):
+        rows = self.rows()
+        rows[0][4] = "{name} {wikischolar_id}"
+        self.run_cmd(self.write_csv(rows), body="Code: {Access code}")
+        log = SmsBatch.objects.get().logs.get(wikischolar_id=self.a)
+        self.assertEqual(notify.render(SmsBatch.objects.get().body, log.student, log.values),
+                         "Code: {name} {wikischolar_id}")
+
+    def test_parser_problems_are_explained_never_crash(self):
+        from apps.notifications import csv_batch
+        head = "WikiScholar ID,Access code\n"
+        cases = {
+            "big cell": (head + f"{self.a},{'x' * 140000}\n", "can't be read"),
+            "long cell": (head + f"{self.a},{'x' * 110000}\n", "quote mark"),
+            "unclosed quote": (head + f'{self.a},"abc\n' + "".join(f"WS-2027-{i:06},code{'y' * 40}\n" for i in range(40)),
+                               "quote mark"),
+            "same heading twice": ("WikiScholar ID,Phone,phone \n" + f"{self.a},01711111111,01711111112\n",
+                                   "both called"),
+            "line break in a value": (head + f'{self.a},"ab\ncd"\n', "line break"),
+            "value too long": (head + f"{self.a},{'z' * 201}\n", "201 characters"),
+        }
+        for label, (text, words) in cases.items():
+            with self.subTest(label):
+                with self.assertRaisesMessage(csv_batch.CsvBatchError, words):
+                    csv_batch.prepare(text, "{Access code}")
+        # Old Mac line endings (\r only) are read normally
+        p = csv_batch.prepare(f"WikiScholar ID,Access code\r{self.a},C1\r{self.b},C2\r", "{Access code}")
+        self.assertEqual(p.texts, ["C1", "C2"])
+
+    def test_web_address_in_a_sheet_value_is_flagged_unless_it_is_a_link_column(self):
+        from apps.notifications import csv_batch
+        text = (f"WikiScholar ID,Access code,Exam link\n{self.a},Pay at bit.ly/x9,https://exam.test/1\n"
+                f"{self.b},CODE-B,https://exam.test/2\n")
+        p = csv_batch.prepare(text, "{Access code} {Exam link}")
+        self.assertEqual([(w, h) for w, h, _ in p.flagged], [(self.a, "Access code")])
+        self.assertIn(self.a, [wsid for _, wsid, _ in p.to_review(first=0)])
 
     def test_resend_keeps_the_values(self):
         self.run_cmd(self.write_csv(self.rows()), body="{Access code}")
@@ -569,29 +627,113 @@ class SmsFromSheetPageTests(SheetRows):
         self.assertContains(r, "Unknown placeholder {Acess code}")
         self.assertNotIn("prepared", r.context)
 
+    def send(self, preview, body=None, **extra):
+        """Click Send on the page that `preview` returned."""
+        ctx = preview.context
+        return self.upload(op="send", body=body, file=False, fingerprint=ctx["fingerprint"],
+                           recipients_hash=ctx["recipients_hash"], confirm_count=len(ctx["prepared"].recipients),
+                           **extra)
+
     def test_send_after_preview_queues_and_sends(self):
-        r = self.upload(body="{Access code}")
-        fp = r.context["fingerprint"]
-        r = self.upload(op="send", body="{Access code}", file=False, fingerprint=fp, confirm_count=3)
+        r = self.send(self.upload(body="{Access code}"), body="{Access code}")
         batch = SmsBatch.objects.get()
         self.assertRedirects(r, f"/dashboard/messages/{batch.batch_code}/", fetch_redirect_response=False)
         self.assertEqual(set(batch.logs.values_list("status", flat=True)), {"sent"})  # small: sent at once
         self.assertEqual(batch.filter_snapshot["file"], "Surma.csv")
         self.assertEqual(batch.created_by, self.admin)
         self.assertContains(self.client.get(f"/dashboard/messages/{batch.batch_code}/"), "Sheet: Surma.csv (5 rows")
+        self.assertNotIn("sms_csv_token", self.client.session)
+
+    def test_the_file_is_kept_in_the_cache_not_the_session(self):
+        from django.core.cache import cache
+        self.upload()
+        token = self.client.session["sms_csv_token"]
+        self.assertNotIn(self.a, json.dumps(dict(self.client.session)))
+        self.assertIn(self.a, cache.get(f"sms_csv_upload:{token}")["text"])
+        self.client.post(self.URL, {"op": "clear"})
+        self.assertIsNone(cache.get(f"sms_csv_upload:{token}"))
+
+    def test_another_admins_token_does_not_open_the_file(self):
+        self.upload()
+        token = self.client.session["sms_csv_token"]
+        self.client.force_login(self.super)
+        session = self.client.session
+        session["sms_csv_token"] = token
+        session.save()
+        self.assertContains(self.upload(file=False), "Choose the CSV file")
+
+    def test_double_click_sends_once(self):
+        preview = self.upload()
+        first = self.send(preview)
+        second = self.send(preview)  # same click again, e.g. a second tab with the same preview
+        self.assertEqual(SmsBatch.objects.count(), 1)
+        self.assertEqual(first.status_code, 302)
+        self.assertNotEqual(second.get("Location"), first["Location"])
+
+    def test_lock_stops_two_requests_racing(self):
+        from django.core.cache import cache
+        preview = self.upload()
+        fp = preview.context["fingerprint"]
+        cache.add(f"sms_csv_send:{fp}:", 1, 60)  # another request is sending this right now
+        r = self.send(preview)
+        self.assertEqual(r["Location"], "/dashboard/messages/")
+        self.assertFalse(SmsBatch.objects.exists())
+
+    def test_sending_the_same_file_again_warns_and_needs_a_tick(self):
+        self.send(self.upload())
+        preview = self.upload()
+        self.assertContains(preview, "already sent")
+        self.assertContains(self.send(preview), "Tick “Send again anyway”")
+        self.assertEqual(SmsBatch.objects.count(), 1)
+        self.send(self.upload(), send_again="on")
+        self.assertEqual(SmsBatch.objects.count(), 2)
+
+    def test_recipients_changed_since_preview(self):
+        from apps.registration.models import Student
+        preview = self.upload()
+        Student.objects.filter(wikischolar_id=self.c).update(phone="01811111111")  # same count, other number
+        self.assertContains(self.send(preview), "changed since the preview")
+        self.assertFalse(SmsBatch.objects.exists())
+
+    def test_phone_from_file_is_super_admin_only_and_needs_a_tick(self):
+        r = self.upload(phone_from_csv="on")
+        self.assertContains(r, "Only a Super Admin")
+        self.assertNotContains(self.client.get(self.URL), 'name="phone_from_csv"')
+        self.client.force_login(self.super)
+        preview = self.upload(phone_from_csv="on")
+        self.assertContains(preview, "Yes, send to the 1 number from the file")
+        self.assertContains(self.send(preview, phone_from_csv="on"), "Tick the box to confirm")
+        self.send(preview, phone_from_csv="on", confirm_phones="on")
+        batch = SmsBatch.objects.get()
+        self.assertEqual(batch.logs.get(wikischolar_id=self.c).destination, "01999999999")
+        self.assertContains(self.client.get(f"/dashboard/messages/{batch.batch_code}/"),
+                            "from the file (1 differ from the records)")
+
+    def test_unreadable_file_is_explained_and_the_page_still_opens(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        bad = f"WikiScholar ID,Access code\n{self.a},{'x' * 140000}\n".encode()
+        r = self.client.post(self.URL, {"name": "x", "body": "{Access code}", "op": "preview",
+                                        "file": SimpleUploadedFile("bad.csv", bad, content_type="text/csv")})
+        self.assertContains(r, "of the file can")
+        self.assertEqual(self.client.get(self.URL).status_code, 200)
+        self.assertNotIn("sms_csv_token", self.client.session)  # a file that can't be read is not kept
+
+    def test_upload_left_in_the_session_by_the_old_version_is_removed(self):
+        session = self.client.session
+        session["sms_csv_upload"] = {"text": "WikiScholar ID\nWS-1\n", "file": "old.csv"}
+        session.save()
+        self.client.get(self.URL)
         self.assertNotIn("sms_csv_upload", self.client.session)
 
     def test_message_changed_after_preview_is_not_sent(self):
-        fp = self.upload(body="{Access code}").context["fingerprint"]
-        r = self.upload(op="send", body="{Access code}!", file=False, fingerprint=fp, confirm_count=3)
+        r = self.send(self.upload(body="{Access code}"), body="{Access code}!")
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, "changed since the preview")
         self.assertFalse(SmsBatch.objects.exists())
 
     @override_settings(WIKISCHOLAR=ws(INLINE_DISPATCH_MAX=1))
     def test_large_batch_is_left_for_the_cron_job(self):
-        fp = self.upload().context["fingerprint"]
-        self.upload(op="send", file=False, fingerprint=fp, confirm_count=3)
+        self.send(self.upload())
         self.assertEqual(SmsBatch.objects.get().logs.filter(status="queued").count(), 3)
 
     def test_remove_file(self):

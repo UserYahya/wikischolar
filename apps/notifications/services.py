@@ -55,14 +55,24 @@ def placeholders_in(template):
 
 
 def render(template, student, values=None):
-    """Fill this recipient's own values (e.g. {Access code} from an uploaded sheet), then {name} and
-    {wikischolar_id}. Plain replacement, so any other braces in the text (e.g. "{" in a link or a typo
-    like "{nam}") are sent as typed instead of raising an error."""
-    if values:
-        template = _ANY_PLACEHOLDER.sub(lambda m: str(values.get(placeholder_key(m.group(1)), m.group(0))), template)
-    if student is None:
-        return template
-    return template.replace("{name}", student.student_name).replace("{wikischolar_id}", student.wikischolar_id)
+    """Fill this recipient's own values (e.g. {Access code} from an uploaded sheet) and {name} and
+    {wikischolar_id}, in one pass: what was filled in is never read again, so a sheet cell holding
+    "{name}" is sent as typed. Any other braces (e.g. "{" in a link or a typo like "{nam}") are sent as
+    typed instead of raising an error."""
+    values = values or {}
+
+    def fill(m):
+        written = m.group(1)
+        key = placeholder_key(written)
+        if key in values:
+            return str(values[key])
+        if student is not None and written == "name":
+            return student.student_name
+        if student is not None and written == "wikischolar_id":
+            return student.wikischolar_id
+        return m.group(0)
+
+    return _ANY_PLACEHOLDER.sub(fill, template)
 
 
 # GSM 03.38: the plain SMS alphabet. Characters in the extension table take two places; any other

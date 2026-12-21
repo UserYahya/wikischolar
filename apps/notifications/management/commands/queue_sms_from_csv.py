@@ -26,12 +26,18 @@ class Command(BaseCommand):
         parser.add_argument("--phone-from-csv", action="store_true",
                             help="Send to the CSV's phone number instead of the one on the student's record.")
         parser.add_argument("--dry-run", action="store_true", help="Check and preview only; nothing is saved.")
+        parser.add_argument("--send-again", action="store_true",
+                            help="Queue it even though this exact file and message were sent before.")
 
     def handle(self, **opts):
         body = self._body(opts)
         user = Admin.objects.filter(email__iexact=opts["user"], is_active=True, is_deleted=False).first()
         if user is None:
             raise CommandError(f"No active admin with email {opts['user']}.")
+        if not user.has_perm_code("messages.send"):
+            raise CommandError(f"{user.email} may not send messages (needs the Admin or Super Admin role).")
+        if opts["phone_from_csv"] and not user.has_perm_code("settings.manage"):
+            raise CommandError("Only a Super Admin can send to the file's phone numbers (--phone-from-csv).")
         try:
             with open(opts["csv_file"], "rb") as fh:
                 text = csv_batch.decode(fh.read(csv_batch.MAX_BYTES + 1))
@@ -70,8 +76,13 @@ class Command(BaseCommand):
         if opts["dry_run"]:
             w(self.style.SUCCESS("Dry run: nothing was saved. Run again without --dry-run to queue the batch."))
             return
+        fp = csv_batch.fingerprint(text, body, opts["phone_from_csv"])
+        earlier = csv_batch.earlier_batches(fp).first()
+        if earlier and not opts["send_again"]:
+            raise CommandError(f"This file and message were already sent as {earlier.batch_code}. "
+                               "Add --send-again if you really mean to send it again.")
         batch = csv_batch.queue(p, body=body, name=opts["name"], file_name=os.path.basename(opts["csv_file"]),
-                                user=user)
+                                fingerprint=fp, user=user)
         w(self.style.SUCCESS(f"Queued {batch.batch_code} ({batch.recipient_count} SMS). The send_queued job "
                              "sends it; follow it on Messages."))
 

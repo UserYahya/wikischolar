@@ -199,6 +199,8 @@ def describe(snap):
         text = f"{snap.get('file') or 'uploaded file'} ({snap.get('rows', '?')} rows"
         text += f", {snap['missing']} ID(s) not found)" if snap.get("missing") else ")"
         out.append(("Sheet", text))
+        if snap.get("phone_from_csv"):
+            out.append(("Phone numbers", f"from the file ({snap.get('phone_overrides', 0)} differ from the records)"))
     if snap.get("batch") and snap.get("batch_size"):
         out.append(("Batch", f"#{snap['batch']} ({snap['batch_size']} per batch, sorted by {snap.get('sort') or 'newest'})"))
     return out
