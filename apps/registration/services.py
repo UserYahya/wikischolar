@@ -289,6 +289,20 @@ def pending_verification(verification_id):
     return EmailVerification.objects.filter(pk=verification_id, status=EmailVerification.Status.PENDING).exists()
 
 
+def verified_in_session(session_ids, verification_id, email):
+    """True when `verification_id` was given to this browser (it is in `session_ids`) and verified
+    `email` recently enough to register with it. Nothing is locked: register_student checks again."""
+    try:
+        vid = str(uuid.UUID(str(verification_id or "")))
+    except ValueError:
+        return False
+    if vid not in session_ids:
+        return False
+    window = timezone.now() - timedelta(minutes=CFG["OTP_VERIFIED_WINDOW_MINUTES"])
+    return EmailVerification.objects.filter(pk=vid, email=str(email or "").strip().lower(),
+                                            status=EmailVerification.Status.VERIFIED, verified_at__gte=window).exists()
+
+
 def usable_verification(verification_id, email):
     window = timezone.now() - timedelta(minutes=CFG["OTP_VERIFIED_WINDOW_MINUTES"])
     return (EmailVerification.objects.select_for_update()

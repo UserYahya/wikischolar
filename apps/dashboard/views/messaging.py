@@ -14,6 +14,7 @@ from django.views.decorators.http import require_POST
 
 from apps.core import audit
 from apps.core.permissions import require_perm
+from apps.core.utils import csv_row
 from apps.notifications import csv_batch
 from apps.notifications import services as notify
 from apps.notifications.models import Channel, EmailSuppression, InboxFullSettings, NotificationLog
@@ -269,22 +270,32 @@ class _Echo:
 
 @require_perm("messages.view")
 def batch_recipients_csv(request, code):
+    """Who the batch went to and what happened. The phone number / email address ("sent_to") is only in
+    the file for admins who may export student data ("students.export"): a Viewer can follow delivery
+    but can't take every recipient's contact details away in one file."""
     batch = _get_batch(code)
     logs, status, q = _recipients(request, batch)
+    contacts = request.user.has_perm_code("students.export")
     audit.record("messages.recipients_exported", request=request, entity=batch,
-                 meta={"status": status, "q": q, "rows": logs.count()})
+                 meta={"status": status, "q": q, "rows": logs.count(), "contacts": contacts})
     writer = csv.writer(_Echo())
+    heading = ["batch_code", "batch_name", "wikischolar_id", "student_name", "sent_to", "status",
+               "attempts", "error", "sent_at", "status_updated_at", "resend"]
+    if not contacts:
+        heading.remove("sent_to")
 
     def rows():
-        yield "﻿"  # BOM so Excel reads names correctly
-        yield writer.writerow(["batch_code", "batch_name", "wikischolar_id", "student_name", "sent_to", "status",
-                               "attempts", "error", "sent_at", "status_updated_at", "resend"])
+        yield "\ufeff"  # BOM so Excel reads names correctly
+        yield writer.writerow(heading)
         for log in logs.iterator(chunk_size=500):
-            yield writer.writerow([batch.batch_code, batch.name, log.wikischolar_id,
-                                   log.student.student_name if log.student else "", log.destination, log.status,
-                                   log.attempts, log.error, log.sent_at.isoformat() if log.sent_at else "",
-                                   log.status_updated_at.isoformat() if log.status_updated_at else "",
-                                   "yes" if log.resend_of_id else ""])
+            row = [batch.batch_code, batch.name, log.wikischolar_id,
+                   log.student.student_name if log.student else "", log.destination, log.status,
+                   log.attempts, log.error, log.sent_at.isoformat() if log.sent_at else "",
+                   log.status_updated_at.isoformat() if log.status_updated_at else "",
+                   "yes" if log.resend_of_id else ""]
+            if not contacts:
+                del row[4]
+            yield writer.writerow(csv_row(row))
 
     resp = StreamingHttpResponse(rows(), content_type="text/csv; charset=utf-8")
     suffix = f"-{status}" if status else ""

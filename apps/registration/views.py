@@ -266,13 +266,18 @@ def submit(request):
         return closed
     if not ratelimit.allow("register_per_ip", client_ip(request) or "unknown"):
         return _err("rate_limited", 429)
-    form = RegistrationForm(_json(request))
+    data = _json(request)
+    # First: this browser verified exactly this email address. Only then is the form checked, so the
+    # form's answers (e.g. "this email is already registered") can't be used to test other people's
+    # addresses without a code from their inbox.
+    if not services.verified_in_session(request.session.get(SESSION_KEY, []), data.get("verification_id"),
+                                        data.get("email")):
+        return _err("email_not_verified")
+    form = RegistrationForm(data)
     if not form.is_valid():
         if "website" in form.errors:  # honeypot: pretend success, store nothing
             return JsonResponse({"error": "rejected"}, status=400)
         return JsonResponse({"error": "validation", "errors": form.errors}, status=400)
-    if str(form.cleaned_data["verification_id"]) not in request.session.get(SESSION_KEY, []):
-        return _err("email_not_verified")
     try:
         student = services.register_student(form.cleaned_data, request=request)
     except ValueError as exc:
