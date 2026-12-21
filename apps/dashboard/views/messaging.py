@@ -1,8 +1,10 @@
 import csv
+import secrets
 from datetime import timedelta
 
 from django.conf import settings
 from django.contrib import messages
+from django.core.cache import cache
 from django.db.models import Q
 from django.http import Http404, StreamingHttpResponse
 from django.shortcuts import redirect, render
@@ -119,45 +121,106 @@ def compose(request):
     })
 
 
-CSV_SESSION_KEY = "sms_csv_upload"
+CSV_SESSION_KEY = "sms_csv_token"  # the session holds only this token; the file itself waits in the cache
+CSV_CACHE_SECONDS = 2 * 60 * 60
+OLD_CSV_SESSION_KEY = "sms_csv_upload"  # before Dec 2026 the whole file sat in the (database) session
+
+
+def _csv_upload(request):
+    """The file this admin uploaded and hasn't sent yet: {"text", "file"}, or None."""
+    token = request.session.get(CSV_SESSION_KEY)
+    upload = cache.get(f"sms_csv_upload:{token}") if token else None
+    if upload and upload.get("user") == request.user.pk:
+        return upload
+    return None
+
+
+def _keep_csv_upload(request, text, file_name):
+    _drop_csv_upload(request)
+    token = secrets.token_urlsafe(24)
+    cache.set(f"sms_csv_upload:{token}", {"text": text, "file": file_name, "user": request.user.pk},
+              CSV_CACHE_SECONDS)
+    request.session[CSV_SESSION_KEY] = token
+    return {"text": text, "file": file_name}
+
+
+def _drop_csv_upload(request):
+    token = request.session.pop(CSV_SESSION_KEY, None)
+    if token:
+        cache.delete(f"sms_csv_upload:{token}")
 
 
 @require_perm("messages.send")
 def sms_from_csv(request):
-    """Upload one sheet tab as CSV, write the message with {Column heading} placeholders, preview, then queue.
-    The file waits in the session between preview and send; "Queue" only works for exactly the file and
-    message that were previewed (fingerprint) and the same number of recipients."""
-    upload = request.session.get(CSV_SESSION_KEY)
+    """Upload one sheet tab as CSV, write the message with {Column heading} placeholders, preview, then send.
+
+    * The file waits in the cache for 2 hours under a random token kept in the session, never in the
+      database (it holds students' details).
+    * Send only works for exactly the file, message and recipients that were previewed (fingerprint +
+      recipients hash), and only once: a lock in the cache stops a double click or a second tab from
+      sending it twice, and a file and message already sent need "Send again anyway".
+    * Sending to the file's phone numbers instead of the students' records is for Super Admins only and
+      needs its own tick when numbers differ."""
+    request.session.pop(OLD_CSV_SESSION_KEY, None)
+    upload = _csv_upload(request)
     op = request.POST.get("op", "")
     if request.method == "POST" and op == "clear":
-        request.session.pop(CSV_SESSION_KEY, None)
+        _drop_csv_upload(request)
         return redirect("dashboard:sms_from_csv")
+    can_override = request.user.has_perm_code("settings.manage")
     form = SmsCsvForm(request.POST or None, request.FILES or None)
-    ctx = {"form": form, "max_mb": csv_batch.MAX_BYTES // (1024 * 1024)}
+    ctx = {"form": form, "max_mb": csv_batch.MAX_BYTES // (1024 * 1024), "can_override": can_override}
     if request.method == "POST" and form.is_valid():
         d, new_file = form.cleaned_data, request.FILES.get("file")
+        phone_from_csv = d["phone_from_csv"] and can_override
         try:
+            if d["phone_from_csv"] and not can_override:
+                raise csv_batch.CsvBatchError("Only a Super Admin can send to the file's phone numbers.")
             if new_file:
                 text = csv_batch.decode(new_file.read(csv_batch.MAX_BYTES + 1))
-                upload = {"text": text, "file": new_file.name}
-                request.session[CSV_SESSION_KEY] = upload
+                csv_batch.read(text)  # a file that can't be read is never kept
+                upload = _keep_csv_upload(request, text, new_file.name)
             elif not upload:
-                raise csv_batch.CsvBatchError("Choose the CSV file.")
-            prepared = csv_batch.prepare(upload["text"], d["body"], phone_from_csv=d["phone_from_csv"])
+                raise csv_batch.CsvBatchError("Choose the CSV file (an upload is kept for 2 hours).")
+            prepared = csv_batch.prepare(upload["text"], d["body"], phone_from_csv=phone_from_csv)
         except csv_batch.CsvBatchError as exc:
             ctx["file_error"] = str(exc)
         else:
-            fp = csv_batch.fingerprint(upload["text"], d["body"].strip(), d["phone_from_csv"])
+            fp = csv_batch.fingerprint(upload["text"], d["body"].strip(), phone_from_csv)
+            who = prepared.recipients_hash()
+            earlier = list(csv_batch.earlier_batches(fp)[:5])
+            ctx.update(prepared=prepared, fingerprint=fp, recipients_hash=who, earlier=earlier,
+                       samples=prepared.to_review())
             if op == "send":
-                if new_file or d["fingerprint"] != fp or d["confirm_count"] != len(prepared.recipients):
-                    messages.error(request, "The file, the message or the recipients changed since the preview. "
-                                            "Check the preview below and queue again.")
+                problem = ""
+                if new_file or d["fingerprint"] != fp or d["confirm_count"] != len(prepared.recipients) \
+                        or request.POST.get("recipients_hash") != who:
+                    problem = ("The file, the message or the recipients changed since the preview. "
+                               "Check the preview below and send again.")
+                elif earlier and request.POST.get("send_again") != "on":
+                    problem = (f"This file and message were already sent as {earlier[0].batch_code}. "
+                               "Tick “Send again anyway” if you really mean to send it again.")
+                elif prepared.phone_overrides and request.POST.get("confirm_phones") != "on":
+                    problem = (f"Tick the box to confirm sending to the {prepared.phone_overrides} phone "
+                               "number(s) from the file that differ from the students' records.")
+                if problem:
+                    messages.error(request, problem)
                 else:
-                    batch = csv_batch.queue(prepared, body=d["body"], name=d["name"], file_name=upload["file"],
-                                            request=request)
-                    request.session.pop(CSV_SESSION_KEY, None)
+                    # One send per file + message (+ the batch it repeats): a double click or a second tab
+                    # arriving while the first is still sending is stopped here (atomic add in Redis).
+                    lock = f"sms_csv_send:{fp}:{earlier[0].batch_code if earlier else ''}"
+                    if not cache.add(lock, request.user.pk, 60 * 60):
+                        messages.error(request, "This file and message are already being sent. Check Messages "
+                                                "before sending anything again.")
+                        return redirect("dashboard:batches")
+                    try:
+                        batch = csv_batch.queue(prepared, body=d["body"], name=d["name"],
+                                                file_name=upload["file"], fingerprint=fp, request=request)
+                    except Exception:
+                        cache.delete(lock)
+                        raise
+                    _drop_csv_upload(request)
                     return _start_sending(request, batch, batch.recipient_count)
-            ctx.update(prepared=prepared, fingerprint=fp, samples=prepared.samples(5))
     if upload:
         try:
             headings = csv_batch.read(upload["text"])[0]

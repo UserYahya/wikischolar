@@ -31,14 +31,20 @@
     <p class="hint">Write in English to keep it to 1 SMS. Bangla text, curly quotes or an en dash (–) make it
       Unicode: only 70 characters fit in one SMS, so it costs 2–3 times as much.</p></div>
 
-  <label class="inline"><input type="checkbox" name="phone_from_csv" {% if form.phone_from_csv.value %}checked{% endif %}>
-    Send to the file's <strong>Phone</strong> column instead of the phone number on the student's record</label>
+  {% if can_override %}<label class="inline"><input type="checkbox" name="phone_from_csv" {% if form.phone_from_csv.value %}checked{% endif %}>
+    Send to the file's <strong>Phone</strong> column instead of the phone number on the student's record (Super Admins only)</label>{% endif %}
 
   <div class="row"><button class="btn{% if not prepared %} primary{% endif %}" name="op" value="preview">Preview</button></div>
 
   {% if prepared %}
   <section class="import-preview" id="preview">
     <h2>Check before sending</h2>
+    {% if earlier %}<p class="error-box" role="alert"><strong>This file and message were already sent:</strong>
+      {% for b in earlier %}<a href="{% url 'dashboard:batch' b.batch_code %}">{{ b.batch_code }}</a> ({{ b.label }}, {{ b.created_at|date:"j M, g:i a" }}{% if b.created_by %} by {{ b.created_by.full_name }}{% endif %}){% if not forloop.last %}; {% endif %}{% endfor %}.
+      Sending again gives every student a second SMS.</p>{% endif %}
+    {% if prepared.flagged %}<div class="error-box" role="alert"><p><strong>{{ prepared.flagged|length }} cell{{ prepared.flagged|length|pluralize }} from the file contain{{ prepared.flagged|length|pluralize:"s," }} a web address.</strong>
+      Check that nobody changed the sheet: these go to students under WikiScholar's name. Their messages are listed below.</p>
+      <ul>{% for wsid, heading, value in prepared.flagged|slice:":20" %}<li>{{ wsid }}, {{ heading }}: “{{ value }}”</li>{% endfor %}</ul></div>{% endif %}
     <ul class="import-counts">
       <li><span class="tag ok">{{ prepared.recipients|length }}</span> will get an SMS</li>
       <li><span class="status">{{ prepared.rows }}</span> rows in the file</li>
@@ -59,13 +65,17 @@
       <div class="scroll"><table class="data compact"><thead><tr><th>WikiScholar ID</th><th>On record</th><th>In the file</th></tr></thead>
         <tbody>{% for wsid, record, sheet in prepared.differ %}<tr><td>{{ wsid }}</td><td>{{ record }}</td><td>{{ sheet }}</td></tr>{% endfor %}</tbody></table></div>
     </details>{% endif %}
-    <h3>Sample messages</h3>
+    <h3>Messages to check</h3>
+    <p class="hint">The first five, the longest, and any that are longer than the rest or have a web address from the file.</p>
     <div class="scroll"><table class="data">
       <thead><tr><th>To</th><th>WikiScholar ID</th><th>Message</th></tr></thead>
       <tbody>{% for phone, wsid, text in samples %}<tr><td class="nowrap">{{ phone }}</td><td class="nowrap">{{ wsid }}</td><td>{{ text }}</td></tr>{% endfor %}</tbody>
     </table></div>
     <input type="hidden" name="fingerprint" value="{{ fingerprint }}">
     <input type="hidden" name="confirm_count" value="{{ prepared.recipients|length }}">
+    <input type="hidden" name="recipients_hash" value="{{ recipients_hash }}">
+    {% if earlier %}<label class="inline"><input type="checkbox" name="send_again"> Send again anyway: every student on this list gets this SMS a second time</label>{% endif %}
+    {% if prepared.phone_overrides %}<label class="inline"><input type="checkbox" name="confirm_phones"> Yes, send to the {{ prepared.phone_overrides }} number{{ prepared.phone_overrides|pluralize }} from the file that differ from the students' records</label>{% endif %}
     <div class="row">
       <button class="btn primary" name="op" value="send" id="sendBtn">Send to {{ prepared.recipients|length }} student{{ prepared.recipients|length|pluralize }}</button>
       <span class="hint">Changed the message? Click Preview again first.</span>
@@ -83,6 +93,14 @@
   const count = document.getElementById("smsCount");
   const sendBtn = document.getElementById("sendBtn");
   const previewed = body.value;
+  // One click sends: stop a double click (the server also refuses a second send of the same file).
+  f.addEventListener("submit", (e) => {
+    if (e.submitter && e.submitter.id === "sendBtn") {
+      if (f.dataset.sending) { e.preventDefault(); return; }
+      f.dataset.sending = "1";
+      setTimeout(() => { e.submitter.disabled = true; e.submitter.textContent = "Sending…"; }, 0);
+    }
+  });
 
   const insert = (heading) => {
     const text = `{${heading}}`, at = body.selectionStart ?? body.value.length;
